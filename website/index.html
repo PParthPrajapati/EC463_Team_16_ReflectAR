@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReflectAR: try clothes on without changing</title>
+<meta name="description" content="ReflectAR is a smart mirror that draws clothes onto your own reflection as you move. Help six Boston University engineers build the full-size prototype.">
+<meta property="og:title" content="ReflectAR: try clothes on without changing">
+<meta property="og:description" content="A smart mirror that draws clothes onto your own reflection as you move. Back the full-size build.">
+<meta name="theme-color" content="#1C2836">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;500;600&family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;0,6..96,600;1,6..96,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav" id="top">
+  <div class="nav__inner">
+    <a class="brand" href="#top" aria-label="ReflectAR home">
+      <svg class="brand__mark" viewBox="0 0 28 28" aria-hidden="true"><rect x="5" y="2" width="18" height="24" rx="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 9l8 10" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".55"/></svg>
+      <span>Reflect<span class="brand__ar">AR</span></span>
+    </a>
+    <nav aria-label="Main">
+      <ul class="nav__links">
+        <li><a href="#how">How it works</a></li>
+        <li><a href="#stores">For stores</a></li>
+        <li><a href="#progress">Progress</a></li>
+        <li><a href="#team">Team</a></li>
+      </ul>
+    </nav>
+    <a class="btn btn--small" href="#back">Back the build</a>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- Hero -->
+<section class="hero">
+  <div class="hero__copy">
+    <h1 class="hero__title">
+      <span class="hero__line">Try it on without</span>
+      <span class="hero__line">trying it on.</span>
+      <span class="hero__reflection" aria-hidden="true"><span class="hero__line">trying it on.</span></span>
+    </h1>
+    <p class="hero__lede">ReflectAR is a full-length mirror that puts clothes on your reflection. A depth camera follows your body, and a screen behind the glass draws the garment where you stand, so it moves when you move. Nobody has to queue for a fitting room or change clothes.</p>
+    <div class="hero__actions">
+      <a class="btn" href="#back">Back the full-size build</a>
+      <a class="link" href="#how">See how the mirror works</a>
+    </div>
+    <p class="hero__note">Built by six engineering seniors at Boston University. Working prototype demo planned for spring 2027.</p>
+  </div>
+
+  <figure class="mirror" aria-labelledby="mirror-caption">
+    <div class="mirror__frame">
+      <div class="mirror__glass" id="mirror">
+        <svg class="mirror__svg" viewBox="0 0 320 560" role="img" aria-labelledby="mirror-svg-title">
+          <title id="mirror-svg-title">A figure in the mirror wearing the selected garment</title>
+          <defs>
+            <linearGradient id="skin" x1="0" x2="1" y1="0" y2="1">
+              <stop offset="0" stop-color="#A9B3BD"/><stop offset="1" stop-color="#6F7B88"/>
+            </linearGradient>
+            <linearGradient id="legs" x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0" stop-color="#3D4955"/><stop offset="1" stop-color="#2A3540"/>
+            </linearGradient>
+            <linearGradient id="sheen" x1="0" x2="1" y1="0" y2="0">
+              <stop offset="0" stop-color="#fff" stop-opacity="0"/>
+              <stop offset=".45" stop-color="#fff" stop-opacity=".18"/>
+              <stop offset=".6" stop-color="#fff" stop-opacity="0"/>
+            </linearGradient>
+            <linearGradient id="fold" x1="0" x2="1">
+              <stop offset="0" stop-color="#000" stop-opacity=".28"/>
+              <stop offset=".25" stop-color="#000" stop-opacity="0"/>
+              <stop offset=".75" stop-color="#000" stop-opacity="0"/>
+              <stop offset="1" stop-color="#000" stop-opacity=".3"/>
+            </linearGradient>
+            <pattern id="plaid" width="28" height="28" patternUnits="userSpaceOnUse">
+              <rect width="28" height="28" fill="#8E1F22"/>
+              <rect width="28" height="9" y="9" fill="#5E1517" opacity=".75"/>
+              <rect width="9" height="28" x="9" fill="#5E1517" opacity=".6"/>
+              <rect width="28" height="2" y="22" fill="#1C2836" opacity=".55"/>
+              <rect width="2" height="28" x="22" fill="#1C2836" opacity=".5"/>
+            </pattern>
+          </defs>
+
+          <g id="figure">
+            <!-- body behind the garment -->
+            <path d="M108 396 L118 560 L156 560 L160 444 L164 560 L202 560 L212 396Z" fill="url(#legs)"/>
+            <path d="M104 160 Q160 146 216 160 Q226 230 220 300 Q216 350 214 404 L106 404 Q104 350 100 300 Q94 230 104 160Z" fill="url(#skin)"/>
+            <path d="M106 166 Q88 232 80 340 L98 344 Q110 252 122 192Z" fill="url(#skin)"/>
+            <circle cx="89" cy="352" r="12" fill="#8C97A2"/>
+            <path d="M214 166 Q236 222 238 286 L220 292 Q214 238 200 194Z" fill="url(#skin)"/>
+            <rect x="146" y="112" width="28" height="46" rx="8" fill="#8C97A2"/>
+            <ellipse cx="160" cy="84" rx="30" ry="37" fill="url(#skin)"/>
+
+            <!-- the garment layer -->
+            <g id="garment" class="garment">
+              <g class="garment__sway">
+                <g data-g="tee">
+                  <path class="fill" d="M100 158 L138 148 Q160 172 182 148 L220 158 Q230 230 224 300 Q220 345 218 384 L102 384 Q100 345 96 300 Q90 230 100 158Z"/>
+                  <path class="fill" d="M102 160 Q86 190 80 224 L104 232 Q110 206 121 188Z"/>
+                  <path class="fill" d="M218 160 Q236 190 242 224 L218 232 Q210 206 199 188Z"/>
+                  <path d="M138 148 Q160 172 182 148" fill="none" stroke="#000" stroke-opacity=".18" stroke-width="5"/>
+                </g>
+                <g data-g="crew">
+                  <path class="fill" d="M100 158 L136 146 Q160 164 184 146 L220 158 Q232 230 226 300 Q222 350 220 392 L100 392 Q98 350 94 300 Q88 230 100 158Z"/>
+                  <path class="fill" d="M102 160 Q84 232 76 336 L102 341 Q112 252 122 190Z"/>
+                  <path class="fill" d="M218 160 Q240 222 242 286 L218 294 Q212 238 199 192Z"/>
+                  <rect x="100" y="384" width="120" height="16" rx="5" class="fill rib"/>
+                  <path d="M136 146 Q160 164 184 146" fill="none" stroke="#000" stroke-opacity=".25" stroke-width="7"/>
+                </g>
+                <g data-g="blouse">
+                  <path class="fill" d="M100 158 L140 148 L160 196 L180 148 L220 158 Q230 232 224 302 Q221 352 222 404 Q160 412 98 404 Q99 352 96 302 Q90 232 100 158Z"/>
+                  <path class="fill" d="M102 160 Q84 232 76 336 L102 341 Q112 252 122 190Z"/>
+                  <path class="fill" d="M218 160 Q240 222 242 286 L218 294 Q212 238 199 192Z"/>
+                  <path d="M104 170 Q120 290 112 400" stroke="url(#sheen)" stroke-width="40" fill="none" opacity=".9"/>
+                </g>
+                <g data-g="flannel">
+                  <path d="M100 158 L136 146 Q160 172 184 146 L220 158 Q230 232 226 302 Q222 352 222 402 L98 402 Q98 352 94 302 Q90 232 100 158Z" fill="url(#plaid)"/>
+                  <path d="M102 160 Q84 232 76 336 L102 341 Q112 252 122 190Z" fill="url(#plaid)"/>
+                  <path d="M218 160 Q240 222 242 286 L218 294 Q212 238 199 192Z" fill="url(#plaid)"/>
+                  <path d="M136 146 L150 166 L160 160 L170 166 L184 146" fill="#6E1719"/>
+                  <line x1="160" y1="166" x2="160" y2="402" stroke="#3E0E10" stroke-width="3"/>
+                  <g fill="#E8DCC8"><circle cx="160" cy="196" r="2.6"/><circle cx="160" cy="244" r="2.6"/><circle cx="160" cy="292" r="2.6"/><circle cx="160" cy="340" r="2.6"/></g>
+                </g>
+                <g data-g="bomber">
+                  <path class="fill" d="M100 158 L136 140 Q160 150 184 140 L220 158 Q234 230 228 300 Q224 345 222 380 L98 380 Q96 345 92 300 Q86 230 100 158Z"/>
+                  <path class="fill" d="M102 160 Q84 232 76 330 L104 336 Q112 252 122 190Z"/>
+                  <path class="fill" d="M218 160 Q240 222 242 286 L218 294 Q212 238 199 192Z"/>
+                  <rect x="98" y="374" width="124" height="22" rx="7" class="fill rib"/>
+                  <rect x="136" y="130" width="48" height="20" rx="6" class="fill rib"/>
+                  <line x1="160" y1="150" x2="160" y2="396" stroke="#B8BEC4" stroke-width="2.5"/>
+                </g>
+              </g>
+            </g>
+
+            <!-- arm in front of the garment -->
+            <path d="M236 276 Q200 300 166 318 L172 336 Q210 320 240 298Z" fill="#8C97A2"/>
+            <g id="sleeve-front" class="garment">
+              <path class="sleeve-fill" d="M242 270 Q204 296 172 312 L178 334 Q214 318 246 296Z"/>
+            </g>
+            <ellipse cx="162" cy="328" rx="15" ry="12" fill="#9AA5B0"/>
+          </g>
+        </svg>
+        <div class="mirror__scan" aria-hidden="true"></div>
+        <div class="mirror__sheen" aria-hidden="true"></div>
+      </div>
+    </div>
+
+    <div class="picker" role="radiogroup" aria-label="Choose a garment to try on">
+      <button class="chip" role="radio" aria-checked="false" data-pick="none"><span class="chip__dot chip__dot--none"></span>Just me</button>
+      <button class="chip" role="radio" aria-checked="false" data-pick="tee"><span class="chip__dot" style="--c:#CFCBC2"></span>Heavyweight tee</button>
+      <button class="chip" role="radio" aria-checked="false" data-pick="crew"><span class="chip__dot" style="--c:#6E747A"></span>Crewneck</button>
+      <button class="chip" role="radio" aria-checked="false" data-pick="blouse"><span class="chip__dot" style="--c:#6A1A2B"></span>Satin blouse</button>
+      <button class="chip" role="radio" aria-checked="true" data-pick="flannel"><span class="chip__dot" style="--c:#8E1F22"></span>Flannel overshirt</button>
+      <button class="chip" role="radio" aria-checked="false" data-pick="bomber"><span class="chip__dot" style="--c:#3B4A30"></span>Bomber jacket</button>
+    </div>
+    <figcaption id="mirror-caption" class="mirror__caption">Pick one of the five tops in our catalog. On a computer, move your cursor and the figure leans with it. The garment stays behind the raised hand, which is how the real mirror handles your arms.</figcaption>
+  </figure>
+</section>
+
+<!-- Problem -->
+<section class="band band--problem" aria-labelledby="problem-title">
+  <div class="wrap split">
+    <div>
+      <h2 id="problem-title" class="h2">The fitting room is the slowest part of shopping</h2>
+      <p class="lead">The longer a shopper hesitates over an item, the less likely they are to buy it. Fitting rooms add a queue, a garment limit and a change of clothes to every decision.</p>
+    </div>
+    <ul class="problems">
+      <li>
+        <h3>Lines and limits</h3>
+        <p>Queues form outside, and stores cap how many people and garments go in at once.</p>
+      </li>
+      <li>
+        <h3>Staff time</h3>
+        <p>Rooms need upkeep, and every tried-on garment goes back to the rack by hand.</p>
+      </li>
+      <li>
+        <h3>Comfort and hygiene</h3>
+        <p>Some shoppers skip the fitting room altogether over discomfort or cleanliness. Shoppers with limited mobility gain the most from not having to change.</p>
+      </li>
+      <li>
+        <h3>Theft and safety</h3>
+        <p>Private, closed-off rooms create risks around theft and personal safety.</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<!-- How it works -->
+<section class="band" id="how" aria-labelledby="how-title">
+  <div class="wrap">
+    <h2 id="how-title" class="h2">How the mirror works</h2>
+    <p class="lead lead--narrow">Light from the screen passes through a two-way mirror, so you see your real reflection with the garment drawn on top of it. When nobody is using it, it's an ordinary mirror.</p>
+
+    <div class="anatomy">
+      <svg class="anatomy__svg" viewBox="0 0 560 380" role="img" aria-labelledby="anatomy-title">
+        <title id="anatomy-title">Side view: a shopper stands 1 to 2 metres from the mirror. A depth camera sits on top, the acrylic mirror is in front of a 65-inch display, and a laptop sits on a shelf below.</title>
+        <line x1="20" y1="346" x2="540" y2="346" class="an-floor"/>
+        <!-- shopper -->
+        <g class="an-part" data-part="shopper">
+          <circle cx="90" cy="98" r="20"/>
+          <path d="M72 124 Q90 116 108 124 L112 236 L104 346 L92 346 L90 260 L88 346 L76 346 L68 236Z"/>
+        </g>
+        <!-- distance -->
+        <g class="an-dim">
+          <line x1="120" y1="364" x2="378" y2="364"/>
+          <line x1="120" y1="356" x2="120" y2="372"/><line x1="378" y1="356" x2="378" y2="372"/>
+          <text x="249" y="360" text-anchor="middle">1–2 m</text>
+        </g>
+        <!-- sight line -->
+        <path class="an-ray" d="M104 96 L380 150 M380 150 L104 214"/>
+        <!-- camera -->
+        <g class="an-part" data-part="camera">
+          <path class="an-cone" d="M384 44 L120 70 L120 300 Z"/>
+          <rect x="376" y="34" width="34" height="16" rx="4"/>
+          <circle cx="386" cy="42" r="3.5" class="an-lens"/><circle cx="400" cy="42" r="3.5" class="an-lens"/>
+        </g>
+        <!-- acrylic -->
+        <g class="an-part" data-part="acrylic">
+          <rect x="378" y="56" width="6" height="268" rx="2"/>
+        </g>
+        <!-- display -->
+        <g class="an-part" data-part="display">
+          <rect x="388" y="62" width="24" height="256" rx="3"/>
+        </g>
+        <!-- frame + laptop -->
+        <g class="an-frame">
+          <path d="M370 324 L370 346 M432 324 L432 346 M366 324 L440 324"/>
+          <path d="M440 324 L470 346"/>
+        </g>
+        <g class="an-part" data-part="software">
+          <rect x="440" y="292" width="64" height="6" rx="2"/>
+          <path d="M446 292 L452 252 L500 252 L498 292Z"/>
+          <path d="M416 300 Q430 296 440 296" class="an-cable"/>
+          <path d="M404 50 Q440 60 470 252" class="an-cable"/>
+        </g>
+      </svg>
+
+      <ol class="layers" aria-label="Parts of the mirror">
+        <li><button class="layer" data-part="camera" aria-pressed="false">
+          <span class="layer__name">Depth camera</span>
+          <span class="layer__text">An Intel RealSense D415 on a tilting mount measures how far away every point of you is, then tracks your shoulders, elbows, hips, hands and eye position.</span>
+        </button></li>
+        <li><button class="layer" data-part="software" aria-pressed="false">
+          <span class="layer__name">Tracking and cloth software</span>
+          <span class="layer__text">A laptop turns the camera data into a skeleton and runs our own cloth simulation in Unreal Engine. The garment is pinned at the collar and shoulders and swings freely at the hem and cuffs.</span>
+        </button></li>
+        <li><button class="layer" data-part="display" aria-pressed="false">
+          <span class="layer__name">65-inch display</span>
+          <span class="layer__text">A portrait TV behind the mirror draws the garment from your eye position, so it lands on your reflection instead of on a flat camera picture.</span>
+        </button></li>
+        <li><button class="layer" data-part="acrylic" aria-pressed="false">
+          <span class="layer__name">One-way acrylic mirror</span>
+          <span class="layer__text">Lighter than glass, easier to cut and mount, and it won't shatter when someone stands close. You see your own reflection, so there's no video lag or blur on you.</span>
+        </button></li>
+      </ol>
+    </div>
+
+    <div class="steps">
+      <h3 class="h3">Using it</h3>
+      <ol class="steps__list">
+        <li><strong>Step up.</strong> Stand 1 to 2 metres from the mirror. It tells you to step back or come closer if you're outside that range.</li>
+        <li><strong>Browse.</strong> Swipe a hand left or right above hip height to scroll through the catalog.</li>
+        <li><strong>Choose.</strong> Raise a hand above your shoulder and hold a fist until the ring fills. The garment appears on your reflection.</li>
+        <li><strong>Move.</strong> Turn, lift your arms, cross them. The garment bends with your body and hides behind your hands.</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- Catalog -->
+<section class="band band--catalog" aria-labelledby="catalog-title">
+  <div class="wrap">
+    <div class="catalog__head">
+      <h2 id="catalog-title" class="h2">The catalog so far</h2>
+      <p class="lead">Each top is sewn from flat pattern pieces in software and draped on a body before it ever reaches the mirror. These are straight renders from our garment pipeline.</p>
+    </div>
+    <ul class="catalog">
+      <li><img src="/assets/heavyweight_tee.webp" alt="Oat heavyweight tee on a grey mannequin" width="600" height="720" loading="lazy"><span>Heavyweight tee</span></li>
+      <li><img src="/assets/crewneck_sweatshirt.webp" alt="Grey crewneck sweatshirt with ribbed hem" width="600" height="720" loading="lazy"><span>Crewneck sweatshirt</span></li>
+      <li><img src="/assets/satin_blouse.webp" alt="Wine satin blouse with a V neckline" width="600" height="720" loading="lazy"><span>Satin blouse</span></li>
+      <li><img src="/assets/flannel_overshirt.webp" alt="Red flannel overshirt with a button placket" width="600" height="720" loading="lazy"><span>Flannel overshirt</span></li>
+      <li><img src="/assets/bomber_jacket.webp" alt="Olive bomber jacket with ribbed hem and collar" width="600" height="720" loading="lazy"><span>Bomber jacket</span></li>
+    </ul>
+  </div>
+</section>
+
+<!-- Numbers -->
+<section class="band band--dark" aria-labelledby="numbers-title">
+  <div class="wrap">
+    <h2 id="numbers-title" class="h2">What we measure ourselves against</h2>
+    <p class="lead lead--narrow">Some of these we've already measured on the prototype. The rest are the targets the finished mirror has to hit before we call it done.</p>
+    <div class="metrics">
+      <div class="metric">
+        <p class="metric__value">19&nbsp;ms</p>
+        <p class="metric__label">Delay from camera to renderer, down from 141&nbsp;ms after we added motion prediction.</p>
+        <p class="tag tag--measured">Measured</p>
+      </div>
+      <div class="metric">
+        <p class="metric__value">99%</p>
+        <p class="metric__label">Of your hand hides the garment when it passes in front, up from 87% before we trimmed occlusion to your outline.</p>
+        <p class="tag tag--measured">Measured</p>
+      </div>
+      <div class="metric">
+        <p class="metric__value"><span class="le">≤</span>&nbsp;2&nbsp;s</p>
+        <p class="metric__label">From choosing a garment to seeing it on your reflection.</p>
+        <p class="tag">Target</p>
+      </div>
+      <div class="metric">
+        <p class="metric__value"><span class="le">≤</span>&nbsp;3&nbsp;cm</p>
+        <p class="metric__label">How far the shoulders and hips may drift from your reflection while you move (95th percentile).</p>
+        <p class="tag">Target</p>
+      </div>
+      <div class="metric">
+        <p class="metric__value">10 in 3&nbsp;min</p>
+        <p class="metric__label">Garments a shopper can preview in one visit, including sizes the store has run out of.</p>
+        <p class="tag">Target</p>
+      </div>
+      <div class="metric">
+        <p class="metric__value">0</p>
+        <p class="metric__label">Camera images stored or sent off the mirror. Tracking runs on the laptop inside the frame.</p>
+        <p class="tag">Design rule</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- For stores -->
+<section class="band" id="stores" aria-labelledby="stores-title">
+  <div class="wrap split split--wide">
+    <div>
+      <h2 id="stores-title" class="h2">What a store gets</h2>
+      <p class="lead">Shoppers see more clothes in less time, and anything they try in the mirror stays on its hanger.</p>
+      <p class="body">The prototype is built from off-the-shelf parts: a TV, a mirror panel, a depth camera and a laptop, for under $1,000. That leaves room to price a store version below what it saves.</p>
+    </div>
+    <dl class="gains">
+      <div>
+        <dt>More garments per visit</dt>
+        <dd>Our target is ten tops in three minutes per shopper, including colours and sizes that are out of stock.</dd>
+      </div>
+      <div>
+        <dt>Less re-racking</dt>
+        <dd>Staff don't have to fold and re-hang garments that were only tried on in the mirror.</dd>
+      </div>
+      <div>
+        <dt>Something to try</dt>
+        <dd>A mirror that puts clothes on you is meant to pull shoppers in. A pilot would show whether it does.</dd>
+      </div>
+      <div>
+        <dt>Privacy shoppers can check</dt>
+        <dd>No app, no account and no photos. The camera feed stays on the device.</dd>
+      </div>
+      <div>
+        <dt>Numbers for a pilot</dt>
+        <dd>A store trial would track conversion, queue length and garments viewed per visit.</dd>
+      </div>
+    </dl>
+  </div>
+</section>
+
+<!-- Progress -->
+<section class="band band--glass" id="progress" aria-labelledby="progress-title">
+  <div class="wrap">
+    <h2 id="progress-title" class="h2">Where the project stands</h2>
+    <ol class="timeline">
+      <li class="is-done">
+        <p class="timeline__when">September 2026</p>
+        <h3>Requirements</h3>
+        <p>We wrote the goals, user stories and acceptance tests for a nine-month working prototype.</p>
+      </li>
+      <li class="is-done">
+        <p class="timeline__when">October 2026</p>
+        <h3>Shark Tank pitch</h3>
+        <p>We pitched ReflectAR to a panel of Boston University ECE alumni on 22 October.</p>
+      </li>
+      <li class="is-done">
+        <p class="timeline__when">Fall 2026</p>
+        <h3>Software on a 27-inch test rig</h3>
+        <p>A portrait monitor with a mirror panel in 3D-printed mounts let us test tracking, cloth and optics before the full build.</p>
+      </li>
+      <li class="is-done">
+        <p class="timeline__when">1 December 2026</p>
+        <h3>Final design review</h3>
+        <p>We switched to a donated 65-inch TV, a donated RealSense depth camera and the Unreal Engine renderer.</p>
+      </li>
+      <li class="is-now">
+        <p class="timeline__when">December 2026</p>
+        <h3>Component tests</h3>
+        <p>We're testing each subsystem, and whether a 65-inch acrylic panel stays flat enough to keep the reflection true.</p>
+      </li>
+      <li>
+        <p class="timeline__when">January – February 2027</p>
+        <h3>Full-size enclosure</h3>
+        <p>Build the frame, mount the acrylic, camera and laptop, and switch tracking to measured depth.</p>
+      </li>
+      <li>
+        <p class="timeline__when">March – April 2027</p>
+        <h3>System test and public demo</h3>
+        <p>Test the whole mirror against every target above, then demo it.</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- Back -->
+<section class="band band--back" id="back" aria-labelledby="back-title">
+  <div class="wrap split split--wide">
+    <div class="back__why">
+      <h2 id="back-title" class="h2">Back the full-size build</h2>
+      <p class="lead">Our professors donated the TV and the depth camera. Your pledge pays for the rest of the full-size mirror.</p>
+      <ul class="spend">
+        <li>The frame and 3D-printed mounts that hold a 65-inch TV, the mirror panel, the camera and the laptop</li>
+        <li>The one-way acrylic panel, and a replacement if the first one bows</li>
+        <li>More garments in the catalog, so the demo looks like a real rack</li>
+      </ul>
+      <div class="raised" id="raised" hidden>
+        <div class="raised__bar"><span id="raised-fill"></span></div>
+        <p class="raised__text" id="raised-text"></p>
+      </div>
+    </div>
+
+    <form class="pledge" id="pledge" novalidate>
+      <fieldset class="pledge__amounts">
+        <legend>Choose an amount</legend>
+        <div class="amounts">
+          <label><input type="radio" name="amount" value="10"><span>$10</span></label>
+          <label><input type="radio" name="amount" value="25" checked><span>$25</span></label>
+          <label><input type="radio" name="amount" value="50"><span>$50</span></label>
+          <label><input type="radio" name="amount" value="100"><span>$100</span></label>
+          <label><input type="radio" name="amount" value="250"><span>$250</span></label>
+          <label><input type="radio" name="amount" value="custom"><span>Other</span></label>
+        </div>
+        <div class="field field--custom" id="custom-wrap" hidden>
+          <label for="custom">Your amount in US dollars</label>
+          <div class="money"><span aria-hidden="true">$</span><input id="custom" name="custom" type="number" inputmode="decimal" min="1" step="1" placeholder="40"></div>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label for="name">Name <span class="opt">(shown as a backer unless you tick the box)</span></label>
+        <input id="name" name="name" type="text" autocomplete="name">
+      </div>
+      <div class="field">
+        <label for="email">Email for your receipt and build updates</label>
+        <input id="email" name="email" type="email" autocomplete="email" required>
+        <p class="field__error" id="email-error" hidden>Enter an email address so we can send your receipt.</p>
+      </div>
+      <label class="check"><input type="checkbox" name="anon"> Back anonymously</label>
+
+      <button class="btn btn--block" type="submit" id="pledge-btn">Pledge $25</button>
+      <p class="pledge__fine">Payments open soon. Until then, pressing the button doesn't charge you or send your details anywhere.</p>
+
+      <div class="pledge__done" id="pledge-done" role="status" hidden>
+        <h3>Thank you. Payments aren't open yet.</h3>
+        <p>We haven't connected a payment provider, so nothing was charged and nothing you typed left this page. Come back soon to complete your pledge.</p>
+        <button type="button" class="link" id="pledge-reset">Change my pledge</button>
+      </div>
+    </form>
+  </div>
+</section>
+
+<!-- Team -->
+<section class="band" id="team" aria-labelledby="team-title">
+  <div class="wrap">
+    <h2 id="team-title" class="h2">The team</h2>
+    <p class="lead lead--narrow">We're Team 16 in Boston University's electrical and computer engineering senior design course, building ReflectAR from September 2026 to spring 2027.</p>
+    <img class="team__photo" src="/assets/team.jpg" alt="Five members of the ReflectAR team standing together" width="2400" height="480" loading="lazy">
+    <div class="team">
+      <div class="team__group">
+        <h3>Hardware and enclosure</h3>
+        <p>Parth Prajapati<br>Hala Aboushhiwa</p>
+      </div>
+      <div class="team__group">
+        <h3>Tracking and rendering</h3>
+        <p>Arav Tyagi<br>Ethan Chin</p>
+      </div>
+      <div class="team__group">
+        <h3>Garments and selection</h3>
+        <p>Dominica Lai<br>Jake Iwasaki</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FAQ -->
+<section class="band band--glass" aria-labelledby="faq-title">
+  <div class="wrap faq-wrap">
+    <h2 id="faq-title" class="h2">Questions</h2>
+    <div class="faq">
+      <details>
+        <summary>Does the mirror record me?</summary>
+        <p>No. The camera feed is processed on the laptop built into the mirror, and the design rule is that no camera image is saved or sent off the device. You don't need a phone or an account to use it.</p>
+      </details>
+      <details>
+        <summary>What can I try on?</summary>
+        <p>Upper-body garments: the five tops in the catalog today, with at least ten planned for the spring demo. Full-length outfits are a stretch goal that the 65-inch screen makes possible.</p>
+      </details>
+      <details>
+        <summary>How is this different from a virtual try-on app?</summary>
+        <p>Apps and camera-based screens show you a video of yourself, which lags and blurs. In ReflectAR you're looking at your actual reflection, and only the garment is drawn. It follows your pose and hides behind your hands when you move them in front of it.</p>
+      </details>
+      <details>
+        <summary>Can more than one person use it at once?</summary>
+        <p>The prototype tracks one person at a time, standing 1 to 2 metres from the glass.</p>
+      </details>
+      <details>
+        <summary>When can a store get one?</summary>
+        <p>We're building and testing the full-size prototype first, with a demo in spring 2027. A store pilot would follow that.</p>
+      </details>
+      <details>
+        <summary>What happens to my pledge?</summary>
+        <p>It goes toward the parts listed above. Pledging isn't open yet; the form on this page doesn't take payments until we connect a payment provider.</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap footer__inner">
+    <p class="brand brand--footer">Reflect<span class="brand__ar">AR</span></p>
+    <p>Team 16, ECE Senior Design, Boston University. © 2026 the ReflectAR team.</p>
+    <p><a href="#back">Back the build</a> <a href="#top">Back to top</a></p>
+  </div>
+</footer>
+
+<script src="/script.js" defer></script>
+</body>
+</html>
