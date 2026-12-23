@@ -1,6 +1,10 @@
 # macOS
 .DS_Store
 
+# local agent settings
+.claude/
+.codex/
+
 # Python
 __pycache__/
 *.pyc

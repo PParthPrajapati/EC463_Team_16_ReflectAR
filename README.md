@@ -1,5 +1,4 @@
-# 02-Team Repo
-Template for team repo
+# EC463 Team 16: ReflectAR
 
 <p align="center">
 <img src="./images/group-photo-5x1.jpg" width="50%">
@@ -11,53 +10,6 @@ Template for team repo
 - [Team Google Drive](https://drive.google.com/drive/folders/1N07-bnaPcyUIBm_3vJlsJzrRu5GT7IsA)
 - [Team Board]()
 - [ReflectAR Code (Arav's repo)](https://github.com/TyagiArav/ReflectAR)
-
-## Organization of this repo
-
-This depends on your set of roles. Try these queries to set up
-your initial repo. You can always change this later.
-
-- "What is a good organization of a repo for a team of two electrical engineers, two computer engineers, and one mechanical engineer? The team is undertaking the design and build of an embedded system and mechanicals for and electronic cat feeder project"
-
-
-As in your individual repo, you can customize your based on your preferred tools (e.g., CAD
-software, IDE, etc.)
-
-Example:
-
-```
-├── hardware/                  # Electrical Engineering (EE)
-│   ├── schematics/            # Circuit diagrams, block diagrams, design files
-│   ├── pcb/                   # PCB layout, Gerber files, drill files
-│   ├── bom/                   # Bill of Materials (components, suppliers, costs)
-│   └── simulation/            # SPICE simulations, power budget models
-│
-├── firmware/                  # Computer Engineering (CE/Software)
-│   ├── src/                   # Source code (.c, .cpp, etc.)
-│   ├── include/               # Header files (.h, .hpp)
-│   ├── lib/                   # External libraries and vendor drivers
-│   ├── tests/                 # Unit tests, integration tests
-│   └── build/                 # Build output / configuration files (PlatformIO/CMake)
-│
-├── mechanical/                # Mechanical Engineering (ME)
-│   ├── cad/                   # 3D models (STEP, SLDPRT, Fusion 360 archives)
-│   ├── drawings/              # 2D technical drawings, dimensioned PDFs
-│   ├── 3d_print/              # STL/3MF files for fast prototyping
-│   └── renders/               # Product renders and enclosure mockups
-│
-├── docs/                      # Shared Project Documentation
-│   ├── architecture/          # Pinout tables, system wiring, block diagrams
-│   └── datasheets/            # Component PDFs (ICs, sensors, motors)
-│
-├── scripts/                   # Shared Automation & Utilities
-│   ├── flashing/              # Flash/programming scripts
-│   └── tests/                 # Hardware-in-the-loop / test automation scripts
-│
-├── .gitignore                 # Ignore generated files (binaries, Gerber zips, CAD locks)
-└── README.md                  # Project overview, setup guides, and team roles
-```
-
-
 
 ---
 
@@ -140,6 +92,9 @@ ReflectAR/
 ├── perception/                  # Python tracking service: camera → pose/depth → TCP 127.0.0.1:5566
 │   ├── requirements.txt         # Python dependencies, with the right runtime per platform
 │   ├── server.py                # main service: camera → tracking → TCP stream
+│   ├── webcam.py                # webcam / video-file capture
+│   ├── transport.py             # the TCP link to the renderers, and its wire format
+│   ├── distance.py              # the user's distance: calibration, fusion of the two cues, range check
 │   ├── realsense.py             # Intel RealSense capture + aligned depth
 │   ├── backend.py               # ONNX Runtime / OpenVINO model loading and device choice
 │   ├── bodyshape.py             # measures the user's torso (widths, front mould, shoulder tops) from depth
@@ -152,9 +107,13 @@ ReflectAR/
 │   ├── geometry.py              # back-projection, camera → mirror transform
 │   ├── filters.py               # One-Euro / Kalman pose predictor
 │   ├── gestures.py              # swipe + fist-hold detection
+│   ├── recorded.py              # plays a tools/record_spin.py recording back as if it were the RealSense
+│   ├── camtilt.py               # measures the camera's pitch from the depth image (--measure-tilt)
+│   ├── tests/                   # tests that need no camera
 │   ├── calib/                   # config.json (all tuning) + depth_calib.json
-│   ├── models/                  # .onnx, .tflite and OpenVINO IR model files (~500 MB, committed)
-│   └── tools/                   # model converters (only needed if a model changes), realsense_check.py and
+│   ├── models/                  # .onnx, .tflite and OpenVINO IR model files (~170 MB, committed)
+│   └── tools/                   # model converters (only needed if a model changes), record_spin.py / replay_spin.py /
+│                                # replay_shots.sh / tilt_recording.py (recordings), realsense_check.py and
 │                                # realsense_specs.py (D415 bench), bodyshape_selftest.py, latency_report.py
 │                                # (used by run_latency_test.sh), shoulder_click.py / shoulder_offset.py (shoulder tests)
 └── unreal/                      # Unreal Engine 5.8 project (the renderer)
@@ -294,6 +253,10 @@ Stand **1–3 m** from the screen. Outside that range a prompt shows ("Please st
 | `--log` | Print tracking state every second, plus a `[swipe?] … reject` line explaining every rejected swipe |
 | `--snapshot dbg.jpg` | Write an annotated debug frame every second |
 | `--video file.mp4` | Replay a recording instead of the webcam |
+| `--recording <dir>` | Play a `tools/record_spin.py` recording (colour + depth) as if it were the RealSense; `--frames A:B` loops part of it |
+| `--no-gestures` | Don't send swipe or select events |
+| `--no-shape` | Don't measure the body's build; garments are cut for an average one |
+| `--measure-tilt` | Print the camera's pitch measured from the depth image every 2 s |
 | `--no-image` | Don't stream the camera image to the renderer |
 | `--calib-dist <m>` | Distance calibration (see below); exits when done |
 | `--ep-log` | Show how much of each model Core ML / TensorRT took and what fell back to the CPU |
@@ -306,6 +269,14 @@ Both need the D415 and ask for your password, because macOS only lets root open 
 
 - `./run_latency_test.sh` starts perception with per-stage timing (`--latency-log`) and the Unreal editor in game mode. In the app, press **L**, move for about 60 s, press **L** again, then quit with Cmd+Q. It then prints a per-stage latency table (`tools/latency_report.py`).
 - `./run_shoulder_test.sh [label]` captures 10 frames of you standing still, facing the camera, then opens a window where you click both shoulder joints on each frame, and prints how far BlazePose's shoulders are from your clicks (`tools/shoulder_click.py`). `tools/shoulder_offset.py` is an older version of the same test that uses stickers and tape-measured distances.
+
+### Tests (no camera needed)
+
+```bash
+cd perception
+.venv/bin/python -m unittest discover tests      # geometry, filters, distance, gestures, the TCP link
+.venv/bin/python tools/bodyshape_selftest.py     # the body-shape measurement, on synthetic bodies
+```
 
 ### Running without a camera
 
