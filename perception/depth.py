@@ -3,7 +3,7 @@
 Runs on its own thread, capped at `max_hz` so it doesn't starve pose inference of CPU
 (the distance it feeds is smoothed at < 1 Hz anyway); the main loop always reads the
 latest map. This is the 'single camera as a
-depth camera' half of the depth estimate; see fusion in server.py.
+depth camera' half of the depth estimate; see DistanceEstimator in distance.py.
 """
 import threading, time
 import numpy as np

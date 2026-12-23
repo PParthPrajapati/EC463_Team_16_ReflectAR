@@ -18,7 +18,7 @@
     "height": 720,
     "hfov_deg": 70.0,
     "intrinsics_file": "calib/intrinsics.json",
-    "_latency_note": "Exposure -> frame-delivered delay. A frame's capture time = read time - latency_s. Fine-tune by eye with [ / ] in Unity's Mirror mode.",
+    "_latency_note": "Exposure -> frame-delivered delay. A frame's capture time = read time - latency_s. Fine-tune by eye with [ / ] in the renderer's Mirror mode.",
     "latency_s": 0.04
   },
   "screen": {
@@ -98,7 +98,7 @@
     }
   },
   "predict": {
-    "_note": "Sent to Unity, which extrapolates the pose to each rendered frame's display time: x + v*tau*(1-exp(-h/tau)), h <= max_horizon_s. blend_tc_s eases the hand-over when a new perception frame arrives.",
+    "_note": "Sent to the renderer, which extrapolates the pose to each rendered frame's display time: x + v*tau*(1-exp(-h/tau)), h <= max_horizon_s. blend_tc_s eases the hand-over when a new perception frame arrives.",
     "display_latency_s": 0.025,
     "horizon_tau_s": 0.35,
     "max_horizon_s": 0.25,
@@ -136,8 +136,8 @@
     "port": 5566,
     "_mirror_port_note": "second renderer: the mirror output (garments alone on black). It gets the pose and the person mask, not the camera images. 0 = off",
     "mirror_port": 5567,
-    "jpeg_width": 960,
-    "_mask_note": "person-mask width sent to Unity for occlusion (0 = off)",
+    "image_width": 960,
+    "_mask_note": "person-mask width sent to the renderer for occlusion (0 = off)",
     "mask_width": 256
   }
 }

@@ -1,13 +1,13 @@
 """Synthetic perception stream for renderer testing without a camera.
 
 Sends a walking/waving skeleton standing ~1.8 m from the screen in the same wire format
-as server.py. Optional: --script swipe|fist exercises the gesture events; belly|shoulders hold still with the
+as server.py (transport.py). Optional: --script swipe|fist exercises the gesture events; belly|shoulders hold still with the
 hands resting on the belly / on the shoulders (occlusion tests, with a synthetic person mask).
 """
 import argparse, json, math, time
 import numpy as np
 import cv2
-from server import Streamer
+from transport import Streamer
 from geometry import Intrinsics, CameraToMirror
 from gestures import Gestures
 import synthbody

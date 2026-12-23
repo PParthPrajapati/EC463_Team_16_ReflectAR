@@ -45,3 +45,4 @@ for i in range(20000):
         v[rng.random(v.size) < 0.5] = -0.0
     bad += _median(v).hex() != float(np.median(v)).hex() or float(_mean(v[:2].tolist())).hex() != float(np.mean(v[:2])).hex()
 print("OK: median and mean match numpy" if not bad else f"FAILED: bodyshape._median/_mean differ from numpy in {bad} of 20000 cases")
+sys.exit(1 if bad or worst >= 0.012 else 0)

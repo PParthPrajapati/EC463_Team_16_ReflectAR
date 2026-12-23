@@ -122,7 +122,7 @@ def open_camera(rc, tries=4):
 
 
 class RealSenseCamera:
-    """Same interface as server.Camera (read(last_seq) -> frame, stamp, seq) plus `depth`:
+    """Same interface as webcam.Camera (read(last_seq) -> frame, stamp, seq) plus `depth`:
     the depth map (uint16, `depth_scale` metres per unit, 0 = no data) of the frame that
     read() last returned, aligned to its pixels."""
 
@@ -264,7 +264,7 @@ class RealSenseCamera:
 
     def read(self, last_seq):
         with self.cond:
-            # the first read waits for the stream to come up; later ones like server.Camera
+            # the first read waits for the stream to come up; later ones like webcam.Camera
             if not self.cond.wait_for(lambda: self.seq != last_seq, timeout=1.0 if self.seq else 10.0) \
                     and self.frame is None:
                 raise RuntimeError("RealSense started but sent no frames: replug it, or pick a smaller "

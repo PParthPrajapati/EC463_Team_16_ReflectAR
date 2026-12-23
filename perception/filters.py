@@ -77,7 +77,7 @@ class KalmanCV:
 
 
 class PosePredictor:
-    """Filtered position + velocity per point, for render-time extrapolation in Unity.
+    """Filtered position + velocity per point, for render-time extrapolation in the renderer.
 
     At rest the One-Euro output is used and velocity is zero (no jitter, nothing to
     extrapolate); once a point moves, it switches to a fast Kalman estimate, whose velocity
