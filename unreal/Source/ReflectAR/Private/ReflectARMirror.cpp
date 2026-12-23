@@ -408,10 +408,19 @@ void AReflectARMirror::LatencyTick()
 }
 
 // ======================================================================== mesh upload
+/** The arrays a section is converted into on its way to its component, which copies them: kept
+ *  from frame to frame so they aren't allocated again for every section. Game thread only. */
+struct FUploadScratch
+{
+	TArray<FVector> V, N; TArray<FVector2D> UV, U1, U2, U3; TArray<FProcMeshTangent> T;
+};
+static FUploadScratch GUpload;
+
 static void ToUE(const FMeshSection& S, TArray<FVector>& V, TArray<FVector>& N, TArray<FVector2D>& UV, TArray<FProcMeshTangent>& T)
 {
 	const int n = S.Pos.Num();
-	V.SetNumUninitialized(n); N.SetNumUninitialized(n); UV.SetNumUninitialized(n); T.SetNumUninitialized(n);
+	V.SetNumUninitialized(n, EAllowShrinking::No); N.SetNumUninitialized(n, EAllowShrinking::No);
+	UV.SetNumUninitialized(n, EAllowShrinking::No); T.SetNumUninitialized(n, EAllowShrinking::No);
 	for (int i = 0; i < n; i++)
 	{
 		V[i] = ToFV(S.Pos[i]);
@@ -423,7 +432,7 @@ static void ToUE(const FMeshSection& S, TArray<FVector>& V, TArray<FVector>& N, 
 
 static void Upload(UProceduralMeshComponent* C, int Index, const FMeshSection& S, bool bCreate)
 {
-	TArray<FVector> V, N; TArray<FVector2D> UV; TArray<FProcMeshTangent> T;
+	TArray<FVector>& V = GUpload.V; TArray<FVector>& N = GUpload.N; TArray<FVector2D>& UV = GUpload.UV; TArray<FProcMeshTangent>& T = GUpload.T;
 	ToUE(S, V, N, UV, T);
 	// vertex colours carry the cloth's shading data (FMeshSection::Col); sections without any read as white
 	static const TArray<FColor> NoColors;
@@ -540,9 +549,9 @@ void AReflectARMirror::Tick(float Dt)
 	const bool bFresh = Tracking->IsConnected() && F.IsValid() && NowT - Tracking->LastFrameTime < 0.5;
 	bTracked = bFresh && F->bTracked;
 	BrowseDrag = bTracked ? FMath::Clamp(F->SwipeProgress, -1.f, 1.f) : 0.f;
-	BrowseHand = bTracked ? F->SwipeHand : FString();
 	DevTick(NowT);
-	if (GEngine) GEngine->SetMaxFPS(bTracked || Visible > 0.f ? 60.f : 30.f);
+	// (only when it changes: setting the console variable every frame is not free)
+	if (const float MaxFps = bTracked || Visible > 0.f ? 60.f : 30.f; GEngine && GEngine->GetMaxFPS() != MaxFps) GEngine->SetMaxFPS(MaxFps);
 	if (bTracked)
 	{
 		// Mirror: the real reflection has no delay, so aim for the moment this frame is on screen.
@@ -633,9 +642,15 @@ void AReflectARMirror::Tick(float Dt)
 	}
 	UpdateCamera();
 	SetParams(bMaskOn);
-	LatencyLine = FString::Printf(TEXT("%slatency %.0f ms  ·  prediction %s  lead %+.0f ms  [P] [ [ ] ]  ·  occlusion %s [O]"),
+	bMaskOnShown = bMaskOn;
+}
+
+// Built when the debug overlay draws it, not every frame: everything it shows is set in Tick.
+FString AReflectARMirror::LatencyLine() const
+{
+	return FString::Printf(TEXT("%slatency %.0f ms  ·  prediction %s  lead %+.0f ms  [P] [ [ ] ]  ·  occlusion %s [O]"),
 		bLatencyTest ? TEXT("LATENCY TEST [L]  ·  ") : TEXT(""), Tracking->LatencyMs, bPredict ? *FString::Printf(TEXT("+%.0f ms"), Tracking->HorizonMs) : TEXT("off"), LeadMs,
-		bMaskOn ? TEXT("person mask") : TEXT("capsules"));
+		bMaskOnShown ? TEXT("person mask") : TEXT("capsules"));
 }
 
 void AReflectARMirror::UpdateProxy(bool bOn, bool bMaskOn)
@@ -644,14 +659,18 @@ void AReflectARMirror::UpdateProxy(bool bOn, bool bMaskOn)
 	Proxy.Update(Rig, bOn, Sp.bTank ? 0.f : Sp.Sleeve, bMaskOn ? MaskJoints : nullptr, Garments[Current].Sim.Get());
 	ProxyMesh->SetVisibility(Proxy.bVisible);
 	if (!Proxy.bVisible) return;
-	TArray<FVector> V, N; TArray<FVector2D> UV, U1, U2, U3; TArray<FProcMeshTangent> T;
+	TArray<FVector>& V = GUpload.V; TArray<FVector>& N = GUpload.N; TArray<FProcMeshTangent>& T = GUpload.T;
+	TArray<FVector2D>& UV = GUpload.UV; TArray<FVector2D>& U1 = GUpload.U1; TArray<FVector2D>& U2 = GUpload.U2; TArray<FVector2D>& U3 = GUpload.U3;
 	ToUE(Proxy.Mesh, V, N, UV, T);
-	auto Conv = [](const TArray<V2>& In, TArray<FVector2D>& Out) { Out.SetNumUninitialized(In.Num()); for (int i = 0; i < In.Num(); i++) Out[i] = FVector2D(In[i].X, In[i].Y); };
+	auto Conv = [](const TArray<V2>& In, TArray<FVector2D>& Out) { Out.SetNumUninitialized(In.Num(), EAllowShrinking::No); for (int i = 0; i < In.Num(); i++) Out[i] = FVector2D(In[i].X, In[i].Y); };
 	Conv(Proxy.UV1, U1); Conv(Proxy.UV2, U2); Conv(Proxy.UV3, U3);
 	if (!bProxyCreated) { ProxyMesh->CreateMeshSection(0, V, Proxy.Mesh.Tris, N, UV, U1, U2, U3, TArray<FColor>(), T, false); bProxyCreated = true; }
 	else ProxyMesh->UpdateMeshSection(0, V, N, UV, U1, U2, U3, TArray<FColor>(), T);
-	ProxyMat->SetTextureParameterValue(TEXT("MaskTex"), Tracking->Mask());
-	ProxyMat->SetTextureParameterValue(TEXT("FeedTex"), Tracking->Feed());
+	// the textures only when they are other ones (new ones are made when the image's size changes)
+	UTexture2D* MaskT = Tracking->Mask(); UTexture2D* FeedT = Tracking->Feed();
+	if (!bProxyTexSet || ProxyMaskSet != MaskT) { ProxyMat->SetTextureParameterValue(TEXT("MaskTex"), MaskT); ProxyMaskSet = MaskT; }
+	if (!bProxyTexSet || ProxyFeedSet != FeedT) { ProxyMat->SetTextureParameterValue(TEXT("FeedTex"), FeedT); ProxyFeedSet = FeedT; }
+	bProxyTexSet = true;
 }
 
 void AReflectARMirror::UpdateFeedQuad()
@@ -660,9 +679,16 @@ void AReflectARMirror::UpdateFeedQuad()
 	const bool bOn = Mode == EMirrorViewMode::CameraFeed && F.IsValid() && F->Cam.Valid() && Tracking->Feed();
 	FeedQuad->SetVisibility(bOn);
 	if (!bOn) return;
-	FeedMat->SetTextureParameterValue(TEXT("FeedTex"), Tracking->Feed());
+	if (UTexture2D* FeedT = Tracking->Feed(); !bFeedTexSet || FeedTexSet != FeedT) { FeedMat->SetTextureParameterValue(TEXT("FeedTex"), FeedT); FeedTexSet = FeedT; bFeedTexSet = true; }
 	FeedMat->SetScalarParameterValue(TEXT("Dim"), F->Range == TEXT("ok") || !F->bTracked ? 1.f : 0.6f);
 	const FCamInfo& Ci = F->Cam;
+	// The quad's corners depend on the camera alone (its intrinsics, tilt and position), which changes
+	// only during calibration: built and uploaded again only when one of those values is another.
+	{
+		const FCamInfo& L = FeedQuadCam;
+		if (bFeedCreated && Ci.fx == L.fx && Ci.fy == L.fy && Ci.cx == L.cx && Ci.cy == L.cy && Ci.w == L.w && Ci.h == L.h && Ci.tilt == L.tilt
+			&& Ci.PosMirror.X == L.PosMirror.X && Ci.PosMirror.Y == L.PosMirror.Y && Ci.PosMirror.Z == L.PosMirror.Z) return;
+	}
 	constexpr float D = 15.f;
 	const V2 Px[4] = { V2(0, 0), V2(Ci.w, 0), V2(Ci.w, Ci.h), V2(0, Ci.h) };
 	FMeshSection Q;
@@ -678,6 +704,7 @@ void AReflectARMirror::UpdateFeedQuad()
 	Q.Tris = { 0, 1, 2, 0, 2, 3 };
 	Upload(FeedQuad, 0, Q, !bFeedCreated);
 	bFeedCreated = true;
+	FeedQuadCam = Ci;
 }
 
 // ======================================================================== camera
@@ -763,31 +790,43 @@ void AReflectARMirror::SetParams(bool bMaskOn)
 	if (!Params) return;
 	UMaterialParameterCollectionInstance* P = GetWorld()->GetParameterCollectionInstance(Params);
 	if (!P) return;
+	// the parameters' names, made once (33 of them: making a name from text every frame is a string format and a table lookup each)
+	struct FNames
+	{
+		FName MaskM[3], W2B[3], CoverA[FBodyProxy::MaxCover], CoverB[FBodyProxy::MaxCover];
+		const FName CamBody = TEXT("CamBody"), Flags = TEXT("Flags"), AmbientP = TEXT("Ambient");
+		FNames()
+		{
+			for (int i = 0; i < 3; i++) { MaskM[i] = *FString::Printf(TEXT("MaskM%d"), i); W2B[i] = *FString::Printf(TEXT("W2B%d"), i); }
+			for (int i = 0; i < FBodyProxy::MaxCover; i++) { CoverA[i] = *FString::Printf(TEXT("CoverA%d"), i); CoverB[i] = *FString::Printf(TEXT("CoverB%d"), i); }
+		}
+	};
+	static const FNames Names;
 	const TSharedPtr<FTrackingFrame> F = Tracking->Latest;
 	if (F.IsValid() && F->Cam.Valid())
 	{
 		FVector4f Rows[3];
 		MaskRows(F->Cam, Rows);
-		for (int r = 0; r < 3; r++) P->SetVectorParameterValue(*FString::Printf(TEXT("MaskM%d"), r), FLinearColor(Rows[r].X, Rows[r].Y, Rows[r].Z, Rows[r].W));
+		for (int r = 0; r < 3; r++) P->SetVectorParameterValue(Names.MaskM[r], FLinearColor(Rows[r].X, Rows[r].Y, Rows[r].Z, Rows[r].W));
 	}
 	// Unreal world (cm) -> body coords: rows of the inverse of MirrorWorld's transform
 	const FMatrix W2B = MirrorWorld->GetComponentTransform().ToMatrixWithScale().Inverse();
 	for (int k = 0; k < 3; k++)
-		P->SetVectorParameterValue(*FString::Printf(TEXT("W2B%d"), k), FLinearColor(W2B.M[0][k], W2B.M[1][k], W2B.M[2][k], W2B.M[3][k]));
+		P->SetVectorParameterValue(Names.W2B[k], FLinearColor(W2B.M[0][k], W2B.M[1][k], W2B.M[2][k], W2B.M[3][k]));
 	// the viewpoint in body coords (MirrorWorld's frame: reflected in Mirror mode)
 	if (MirrorView.bValid)
 	{
 		const FVector Cb = W2B.TransformPosition(MirrorView.Origin);
-		P->SetVectorParameterValue(TEXT("CamBody"), FLinearColor(Cb.X, Cb.Y, Cb.Z, 0));
+		P->SetVectorParameterValue(Names.CamBody, FLinearColor(Cb.X, Cb.Y, Cb.Z, 0));
 	}
 	for (int i = 0; i < FBodyProxy::MaxCover; i++)
 	{
 		const FCapsuleB C = i < Proxy.Cover.Num() ? Proxy.Cover[i] : FCapsuleB();
-		P->SetVectorParameterValue(*FString::Printf(TEXT("CoverA%d"), i), FLinearColor(C.a.X, C.a.Y, C.a.Z, C.r));
-		P->SetVectorParameterValue(*FString::Printf(TEXT("CoverB%d"), i), FLinearColor(C.b.X, C.b.Y, C.b.Z, 0));
+		P->SetVectorParameterValue(Names.CoverA[i], FLinearColor(C.a.X, C.a.Y, C.a.Z, C.r));
+		P->SetVectorParameterValue(Names.CoverB[i], FLinearColor(C.b.X, C.b.Y, C.b.Z, 0));
 	}
 	const bool bFeedOn = Mode == EMirrorViewMode::CameraFeed && F.IsValid() && F->Cam.Valid() && Tracking->Feed();
 	const float FeedOn = bFeedOn ? (F->Range == TEXT("ok") || !F->bTracked ? 1.f : 0.6f) : 0.f;
-	P->SetVectorParameterValue(TEXT("Flags"), FLinearColor(FeedOn, 0.5f, float(Proxy.Cover.Num()), bShowProxy ? 1.f : 0.f));
-	P->SetVectorParameterValue(TEXT("Ambient"), FLinearColor(Ambient * RoomLight.R, Ambient * RoomLight.G, Ambient * 1.04f * RoomLight.B, 0.f));
+	P->SetVectorParameterValue(Names.Flags, FLinearColor(FeedOn, 0.5f, float(Proxy.Cover.Num()), bShowProxy ? 1.f : 0.f));
+	P->SetVectorParameterValue(Names.AmbientP, FLinearColor(Ambient * RoomLight.R, Ambient * RoomLight.G, Ambient * 1.04f * RoomLight.B, 0.f));
 }

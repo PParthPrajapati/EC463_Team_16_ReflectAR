@@ -81,6 +81,46 @@ def _reset(dev, timeout=15.0):
     raise RuntimeError("RealSense didn't come back after a reset: replug it")
 
 
+def open_camera(rc, tries=4):
+    """Open the RealSense, working around macOS's camera service.
+
+    macOS's UVCAssistant claims the colour interface as soon as the camera enumerates, and
+    librealsense then fails with "failed to set power state", even as root. Keep the service down
+    (launchd restarts it within a fraction of a second, and on demand later) until our streams are
+    running, and open without a reset, which would hand the camera back to it. Elsewhere this is
+    just RealSenseCamera(rc)."""
+    if sys.platform != "darwin":
+        return RealSenseCamera(rc)
+    import subprocess
+    stop = threading.Event()
+
+    def keep_down():
+        while not stop.is_set():
+            subprocess.run(["killall", "-9", "UVCAssistant"], capture_output=True)
+            time.sleep(0.05)
+
+    threading.Thread(target=keep_down, daemon=True).start()
+    time.sleep(0.3)
+    rc = {**rc, "reset_on_start": False, "start_tries": 1}
+    err = None
+    try:
+        for attempt in range(tries):
+            if attempt:                                  # a failed start leaves it stuck: reset it
+                try:
+                    _reset(rs.context().query_devices()[0])
+                except (RuntimeError, IndexError) as e:
+                    print(f"[realsense] reset failed ({e})", flush=True)
+                    time.sleep(3)
+            try:
+                return RealSenseCamera(rc)
+            except RuntimeError as e:
+                err = e
+                print(f"[realsense] open {attempt + 1}/{tries}: {e}", flush=True)
+    finally:
+        stop.set()
+    raise RuntimeError(str(err))
+
+
 class RealSenseCamera:
     """Same interface as server.Camera (read(last_seq) -> frame, stamp, seq) plus `depth`:
     the depth map (uint16, `depth_scale` metres per unit, 0 = no data) of the frame that
@@ -280,5 +320,13 @@ class SensorDepth:
         """Body-surface depth at a joint: the nearest surface within `band` m of z_guess, so a
         window straddling a limb's edge reads the limb rather than the wall behind it."""
         win = self.window(u, v, img_w, img_h, r)
-        win = win[np.abs(win - z_guess) < band]
-        return float(np.percentile(win, 25)) if win.size >= 4 else None
+        win = win[np.abs(win - z_guess) < band]           # (which also leaves no NaN in it)
+        n = win.size
+        if n < 4:
+            return None
+        # float(np.percentile(win, 25)), bit for bit, at a fifth of the cost: up to 33 joints a frame
+        lo = (n - 1) >> 2
+        g = (n - 1) * 0.25 - lo
+        p = np.partition(win, (lo, lo + 1))
+        a, b = float(p[lo]), float(p[lo + 1])
+        return a + (b - a) * g if g < 0.5 else b - (b - a) * (1 - g)

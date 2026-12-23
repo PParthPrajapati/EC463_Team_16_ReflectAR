@@ -81,9 +81,14 @@ namespace ReflectAR
 		// simulation state
 		TArray<V3> X, Prev, Target, LastTarget;
 		TArray<float> MaxDist, SkinK, ERest, BRest;
+		TArray<float> SkinBlend;                                  // per vertex, this Step: the pull to the body per substep (from SkinK)
 		TArray<int32> EA, EB, BA, BB;
 		FFrame RestFrames[6];
 		FAffine SkinM[6];
+		V3 BoneAxis[6];                                           // each bone's direction now (the arms': along the arm)
+		TArray<float> ArmW;                                       // per vertex: how much of it is sleeve
+		TArray<uint8> ArmBone;                                    // and the arm bone it mostly follows
+		static constexpr float MaxSlide = 0.03f;                  // how far a sleeve may slide along the arm (m, at unit size)
 		TArray<FCapsuleB> Colliders;
 		TArray<V3> ColCenter;
 		TArray<float> ColBound;

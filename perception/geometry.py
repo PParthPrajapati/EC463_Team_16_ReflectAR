@@ -27,26 +27,6 @@ class Intrinsics:
         return dict(fx=self.fx, fy=self.fy, cx=self.cx, cy=self.cy, w=self.w, h=self.h)
 
 
-def solve_translation(uv, world, vis, K: Intrinsics, min_vis=0.5):
-    """Find T so that world + T projects onto uv (linear least squares).
-
-    BlazePose world landmarks are metric, hip-centred and camera-aligned, so the
-    only unknown is where the hips are in camera space.
-    """
-    idx = np.where(vis > min_vis)[0]
-    idx = idx[idx >= 11] if np.sum(idx >= 11) >= 6 else idx   # prefer body over face
-    if idx.size < 4:
-        return None
-    A, b = [], []
-    for i in idx:
-        X, Y, Z = world[i]
-        du, dv = uv[i, 0] - K.cx, uv[i, 1] - K.cy
-        A.append([K.fx, 0, -du]); b.append(du * Z - K.fx * X)
-        A.append([0, K.fy, -dv]); b.append(dv * Z - K.fy * Y)
-    T, *_ = np.linalg.lstsq(np.array(A), np.array(b), rcond=None)
-    return T if T[2] > 0.2 else None
-
-
 def skeleton_distance(uv, world, vis, K: Intrinsics, min_vis=0.5):
     """Camera distance of the torso from body size in pixels vs BlazePose's metric skeleton.
 

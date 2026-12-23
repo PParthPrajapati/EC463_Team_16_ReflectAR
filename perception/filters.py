@@ -98,7 +98,6 @@ class PosePredictor:
         self.slow = KalmanCV(gate_accel_std, self.meas)
         self.lo, self.hi = gate_speed
         self.max_speed = max_speed
-        self.gate = None
 
     def __call__(self, x, t, vis=None):
         x = np.asarray(x, np.float64)
@@ -112,7 +111,6 @@ class PosePredictor:
         speed = np.hypot(vs[..., 0], vs[..., 1]) + np.abs(vs[..., 2]) * self.meas[0] / self.meas[2]
         g = np.clip((speed - self.lo) / (self.hi - self.lo), 0.0, 1.0)
         g = (g * g * (3 - 2 * g))[..., None]
-        self.gate = g[..., 0]
         n = np.linalg.norm(v, axis=-1, keepdims=True)
         v = v * np.minimum(1.0, self.max_speed / np.maximum(n, 1e-9))
         return smooth + g * (p - smooth), g * v

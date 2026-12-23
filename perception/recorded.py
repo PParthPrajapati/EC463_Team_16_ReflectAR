@@ -8,9 +8,9 @@ import cv2
 
 
 class RecordedCamera:
-    def __init__(self, folder, frames=None, loop=True):
+    def __init__(self, folder, frames=None):
         meta = json.load(open(os.path.join(folder, "meta.json")))
-        self.folder, self.loop = folder, loop
+        self.folder = folder
         self.intrinsics, self.depth_scale = meta["intrinsics"], meta["depth_scale"]
         self.frames = meta["frames"]
         if frames:                                       # "first:last" frame indices
@@ -20,7 +20,6 @@ class RecordedCamera:
         self.desc = f"recording {os.path.basename(os.path.normpath(folder))}, {len(self.frames)} frames ({meta.get('desc', '')})"
         self.frame, self.depth, self.stamp, self.seq = None, None, 0.0, 0
         self.recv = self.read_recv = 0.0
-        self.index = -1                                  # recording frame index of the frame read() last returned
         self._next = None
         self.depth_hz = self.color_hz = 0.0
         self.cond = threading.Condition()
@@ -36,21 +35,19 @@ class RecordedCamera:
                 time.sleep(max(due - time.time(), 0.0))
                 now = time.time()
                 with self.cond:
-                    self.frame, self._next, self.stamp, self.seq = color, (depth, f["i"]), now, self.seq + 1
+                    self.frame, self._next, self.stamp, self.seq = color, depth, now, self.seq + 1
                     self.recv = now
                     self.cond.notify_all()
                 if k % 30 == 29:
                     self.color_hz = self.depth_hz = 30.0 / max(now - self._t30, 1e-3) if hasattr(self, "_t30") else 0.0
                 if k % 30 == 0:
                     self._t30 = now
-            if not self.loop:
-                return
             time.sleep(1.2)                              # long enough for the tracker to start afresh
 
     def read(self, last_seq):
         with self.cond:
             self.cond.wait_for(lambda: self.seq != last_seq, timeout=10.0 if self.seq == 0 else 1.0)
-            if self._next is not None:
-                self.depth, self.index = self._next
+            if self.seq:                                 # a frame has arrived: its depth goes with it
+                self.depth = self._next
             self.read_recv = self.recv
             return self.frame, self.stamp, self.seq

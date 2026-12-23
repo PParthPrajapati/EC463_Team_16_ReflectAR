@@ -122,7 +122,7 @@ class Panel:
         e1, e2 = V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]
         cr = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
         F[cr < 0] = F[cr < 0][:, ::-1]
-        self.uv, self.tris, self.edge_ids, self.n_fixed = V, F, eidx, int(fixed.sum())
+        self.uv, self.tris, self.edge_ids = V, F, eidx
         return V, F
 
 
@@ -142,9 +142,9 @@ def _relax(V, F, fixed, iters):
 
 
 class Seam:
-    def __init__(self, a, b, kind="seam", rev=None):
+    def __init__(self, a, b, kind="seam"):
         """a, b: (panel, edge name). kind 'seam' | 'fold' (no bending stiffness across)."""
-        self.a, self.b, self.kind, self.rev = a, b, kind, rev
+        self.a, self.b, self.kind = a, b, kind
 
 
 def assign_counts(panels, seams, h):
@@ -158,9 +158,3 @@ def assign_counts(panels, seams, h):
         n = max(1, int(np.ceil(max(la, lb) / h)))
         panels[pa].counts[na] = n
         panels[pb].counts[nb] = n
-
-
-def chain_split(length, parts):
-    """Fractions at which an edge of `length` is split to sew onto chain `parts` (lengths)."""
-    c = np.cumsum(parts)[:-1] / np.sum(parts)
-    return list(c)

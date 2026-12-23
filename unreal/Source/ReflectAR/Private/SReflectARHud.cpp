@@ -516,5 +516,5 @@ void SReflectARHud::PaintDebug(FReflectHudPainter& P) const
 		P.Text(Seg[i], FVector2f(X, Y), Size, TEXT("Regular"), Col, 0.f);
 		X += Tw + Sep;
 	}
-	if (F.IsValid()) P.Text(M->LatencyLine, FVector2f(Margin, Y + LineH), Size, TEXT("Regular"), Col, 0.f);
+	if (F.IsValid()) P.Text(M->LatencyLine(), FVector2f(Margin, Y + LineH), Size, TEXT("Regular"), Col, 0.f);
 }

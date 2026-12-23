@@ -6,9 +6,6 @@
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
-#include "IImageWrapper.h"
-#include "IImageWrapperModule.h"
-#include "Modules/ModuleManager.h"
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
 
@@ -17,7 +14,6 @@ namespace ReflectAR
 	FTrackingClient::FTrackingClient(const FString& InHost, int32 InPort) : Host(InHost), Port(InPort)
 	{
 		for (int i = 0; i < LM::Count; i++) Joints[i] = BasePos[i] = BaseVel[i] = Corr[i] = V3::ZeroVector;
-		ImageWrapper = &FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));   // game thread
 		Thread = FRunnableThread::Create(this, TEXT("ReflectAR.Tracking"));
 	}
 
@@ -112,7 +108,6 @@ namespace ReflectAR
 		F.FistProgress = float(Num(O, TEXT("fist_progress"), 0));
 		O->TryGetStringField(TEXT("fist_hand"), F.FistHand);
 		F.SwipeProgress = float(Num(O, TEXT("swipe_progress"), 0));
-		O->TryGetStringField(TEXT("swipe_hand"), F.SwipeHand);
 		Floats(O, TEXT("joints"), F.Joints); Floats(O, TEXT("vel"), F.Vel); Floats(O, TEXT("vis"), F.Vis);
 		Floats(O, TEXT("eye"), F.Eye); Floats(O, TEXT("eye_vel"), F.EyeVel);
 		const TSharedPtr<FJsonObject>* Sub;
@@ -151,7 +146,6 @@ namespace ReflectAR
 		}
 		if (O->TryGetObjectField(TEXT("screen"), Sub))
 		{
-			F.bHasScreen = true;
 			F.Screen.WM = Num(*Sub, TEXT("w_m"), 0.302); F.Screen.HM = Num(*Sub, TEXT("h_m"), 0.196);
 			F.Screen.LeanBackDeg = Num(*Sub, TEXT("lean_back_deg"), 0.0);
 			F.Screen.Scale = Num(*Sub, TEXT("picture_scale"), 1.0);
@@ -164,7 +158,7 @@ namespace ReflectAR
 			F.Predict.MaxHorizon = Num(*Sub, TEXT("max_horizon_s"), 0.25);
 			F.Predict.BlendTc = Num(*Sub, TEXT("blend_tc_s"), 0.015);
 		}
-		F.ProcFps = Num(O, TEXT("proc_fps"), 0); F.ProcMs = Num(O, TEXT("proc_ms"), 0); F.DepthHz = Num(O, TEXT("depth_hz"), 0);
+		F.ProcFps = Num(O, TEXT("proc_fps"), 0); F.DepthHz = Num(O, TEXT("depth_hz"), 0);
 		F.Scale = Num(O, TEXT("scale"), 0); F.ZSkel = Num(O, TEXT("z_skel"), 0); F.ZDa = Num(O, TEXT("z_da"), 0);
 	}
 
@@ -183,18 +177,6 @@ namespace ReflectAR
 			for (const FString& E : F->Events) Events.Enqueue(E);
 			FScopeLock L(&Gate);
 			PendingFrame = F;
-		}
-		else if (Type == 'I' && Len > 8)
-		{
-			// 8-byte big-endian capture time, then the JPEG
-			TSharedPtr<IImageWrapper> W = ImageWrapper->CreateImageWrapper(EImageFormat::JPEG);
-			TArray64<uint8> Raw;
-			if (!W.IsValid() || !W->SetCompressed(Body.GetData() + 8, Len - 8) || !W->GetRaw(ERGBFormat::BGRA, 8, Raw)) return;
-			FScopeLock L(&Gate);
-			PendingImage = TArray<uint8>(Raw.GetData(), int32(Raw.Num()));
-			PendingImageW = W->GetWidth(); PendingImageH = W->GetHeight();
-			PendingImageT = ReadBEDouble(Body.GetData());
-			bPendingImage = true;
 		}
 		else if (Type == 'R' && Len > 12)
 		{
@@ -229,7 +211,7 @@ namespace ReflectAR
 	}
 
 	// ---------------------------------------------------------------- game thread
-	void FTrackingClient::Upload(TStrongObjectPtr<UTexture2D>& Tex, const TArray<uint8>& Px, int32 W, int32 H, bool bColor)
+	TSharedRef<const TArray<uint8>, ESPMode::ThreadSafe> FTrackingClient::Upload(TStrongObjectPtr<UTexture2D>& Tex, TArray<uint8>&& Px, int32 W, int32 H, bool bColor)
 	{
 		const EPixelFormat Fmt = bColor ? PF_B8G8R8A8 : PF_G8;
 		const int32 Bpp = bColor ? 4 : 1;
@@ -243,11 +225,16 @@ namespace ReflectAR
 			T->UpdateResource();
 			Tex.Reset(T);
 		}
-		uint8* Copy = static_cast<uint8*>(FMemory::Malloc(Px.Num()));
-		FMemory::Memcpy(Copy, Px.GetData(), Px.Num());
-		FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, W, H);
-		Tex->UpdateTextureRegions(0, 1, Region, W * Bpp, Bpp, Copy,
-			[](uint8* Data, const FUpdateTextureRegion2D* Regions) { FMemory::Free(Data); delete Regions; });
+		// The pixels and the region go to the render thread as they are, with no copy: both are kept
+		// by the clean-up function (copies of which the engine holds until the upload has been done,
+		// or drops at once if it doesn't upload), and nothing writes to them after this.
+		struct FSent { TArray<uint8> Px; FUpdateTextureRegion2D Region; };
+		const TSharedRef<FSent, ESPMode::ThreadSafe> Sent = MakeShared<FSent, ESPMode::ThreadSafe>();
+		Sent->Px = MoveTemp(Px);
+		Sent->Region = FUpdateTextureRegion2D(0, 0, 0, 0, W, H);
+		Tex->UpdateTextureRegions(0, 1, &Sent->Region, W * Bpp, Bpp, Sent->Px.GetData(),
+			[Sent](uint8*, const FUpdateTextureRegion2D*) {});
+		return TSharedRef<const TArray<uint8>, ESPMode::ThreadSafe>(Sent, &Sent->Px);
 	}
 
 	void FTrackingClient::Poll()
@@ -282,7 +269,8 @@ namespace ReflectAR
 		}
 		if (bImg && OffsetCount > 0 && IW > 0)
 		{
-			Upload(FeedTex, Img, IW, IH, true);
+			const TSharedRef<const TArray<uint8>, ESPMode::ThreadSafe> Sent = Upload(FeedTex, MoveTemp(Img), IW, IH, true);
+			const TArray<uint8>& Px = *Sent;                    // the pixels just sent, read only
 			{
 				// every 6th pixel: luminance histogram, then the mean colour of the brightest 15 %
 				static float Lin[256];
@@ -292,7 +280,7 @@ namespace ReflectAR
 				for (int y = 3; y < IH; y += 6)
 					for (int x = 3; x < IW; x += 6)
 					{
-						const uint8* p = &Img[(int64(y) * IW + x) * 4];
+						const uint8* p = &Px[(int64(y) * IW + x) * 4];
 						if (p[0] >= 250 || p[1] >= 250 || p[2] >= 250) continue;       // clipped: a lamp, a window
 						Hist[FMath::Min(int32(FMath::Sqrt(Lum(p)) * 64.f), 63)]++; Count++;
 					}
@@ -303,7 +291,7 @@ namespace ReflectAR
 				for (int y = 3; y < IH; y += 6)
 					for (int x = 3; x < IW; x += 6)
 					{
-						const uint8* p = &Img[(int64(y) * IW + x) * 4];
+						const uint8* p = &Px[(int64(y) * IW + x) * 4];
 						if (p[0] >= 250 || p[1] >= 250 || p[2] >= 250 || Lum(p) < Cut) continue;
 						Sum[0] += Lin[p[2]]; Sum[1] += Lin[p[1]]; Sum[2] += Lin[p[0]]; N++;
 					}
@@ -313,8 +301,8 @@ namespace ReflectAR
 		}
 		if (bMsk && OffsetCount > 0 && MW > 0)
 		{
-			Upload(MaskTex, Msk, MW, MH, false);
-			MaskBytes = MoveTemp(Msk);
+			MaskBytes = Msk;                                    // the copy kept on the CPU (reuses its memory)
+			Upload(MaskTex, MoveTemp(Msk), MW, MH, false);
 			MaskW = MW; MaskH = MH;
 			MaskCaptureTime = MT + ClockOffset;
 		}

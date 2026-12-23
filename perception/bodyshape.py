@@ -34,6 +34,23 @@ SH_X = (0.45, 0.65, 0.85, 1.0)                         # fraction of the half sh
 L_SHOULDER, R_SHOULDER, L_ELBOW, R_ELBOW, L_WRIST, R_WRIST, L_HIP, R_HIP = 11, 12, 13, 14, 15, 16, 23, 24
 
 
+# update() takes some 160 medians and 50 means of a handful of numbers per frame, and numpy's own
+# spend most of their time on argument handling. These give the same bits (tools/bodyshape_selftest.py
+# checks that): numpy sums from +0.0, which only shows in the sign of a zero.
+def _median(a):
+    """float(np.median(a)) of a 1-D float array that is not empty and holds no NaN."""
+    h = a.size >> 1
+    if a.size & 1:
+        return 0.0 + float(np.partition(a, h)[h])
+    p = np.partition(a, (h - 1, h))
+    return (0.0 + float(p[h - 1]) + float(p[h])) / 2
+
+
+def _mean(v):
+    """float(np.mean(v)) of a list of one or two floats."""
+    return 0.0 + v[0] if len(v) == 1 else (0.0 + v[0] + v[1]) / 2
+
+
 class BodyShape:
     def __init__(self, cfg=None):
         c = {"time_constant_s": 1.5, "max_turn": 0.3, "min_samples": 12, "half_span_m": 0.42,
@@ -55,22 +72,23 @@ class BodyShape:
     def _edge(self, x, z, z0, sign):
         """Lateral distance (m) from the centre to the body's edge on one side, or None."""
         c = self.c
+        jump, crease = c["edge_jump_m"], c["crease_m"]
         idx = np.where(x * sign > 0)[0]
         idx = idx[np.argsort(np.abs(x[idx]))]
+        ax, zs = np.abs(x[idx]).tolist(), z[idx].tolist()   # plain floats: the loop is several times faster on them
         deepest, deepest_x, gap = z0, 0.0, 0
-        for k, i in enumerate(idx):
-            zi = z[i]
+        for k, zi in enumerate(zs):
             if zi <= 0:                                   # no depth: typical right at a silhouette edge
                 gap += 1
                 if gap >= 3:
-                    return abs(x[idx[k - gap + 1]]) if k >= gap else None
+                    return ax[k - gap + 1] if k >= gap else None
                 continue
             gap = 0
-            if zi > deepest + c["edge_jump_m"] or zi < z0 - 0.3:
-                return abs(x[i])                          # the room behind / something held in front
+            if zi > deepest + jump or zi < z0 - 0.3:
+                return ax[k]                              # the room behind / something held in front
             if zi >= deepest:
-                deepest, deepest_x = zi, abs(x[i])
-            elif deepest - zi > c["crease_m"] and deepest_x > 0.06:
+                deepest, deepest_x = zi, ax[k]
+            elif deepest - zi > crease and deepest_x > 0.06:
                 return deepest_x                          # coming nearer again: an arm beyond a crease
         return None                                       # ran off the line without finding an edge
 
@@ -81,7 +99,7 @@ class BodyShape:
         mid = z[(np.abs(x) < 0.03) & (z > 0)]
         if mid.size < 3:
             return None, None
-        z0 = float(np.median(mid))
+        z0 = _median(mid)
         return x * np.where((z > z0 - 0.3) & (z < z0 + 0.2), z, z0 + 0.08), z0
 
     def _width(self, x, z, z0, arms):
@@ -99,7 +117,7 @@ class BodyShape:
                 e = arm - c["arm_radius_m"]
             if c["width_m"][0] <= e <= c["width_m"][1]:
                 ok.append(e)
-        return float(np.mean(ok)) if ok else None
+        return _mean(ok) if ok else None
 
     def _level(self, x, z, arms=(None, None)):
         """(half-width, half-depth) in metres from one line of samples, either may be None."""
@@ -148,14 +166,17 @@ class BodyShape:
         """Height (m) of the silhouette above the shoulder-joint line at SH_X, nan where not found."""
         ts = np.linspace(0.8, 1.45, 66)
         out = np.full(len(SH_X), np.nan)
-        for j, fr in enumerate(SH_X):
+        jump = self.c["edge_jump_m"]
+        # all eight lines in one call to the sampler (SH_X by the two sides)
+        bases = [hip_px + across * (sg * fr * half_sw_px) for fr in SH_X for sg in (-1, 1)]
+        zz = np.asarray(sample_line(np.concatenate([b[0] + axis[0] * ts for b in bases]),
+                                    np.concatenate([b[1] + axis[1] * ts for b in bases])), float).reshape(len(bases), -1).tolist()
+        for j in range(len(SH_X)):
             hs = []
-            for sg in (-1, 1):
-                base = hip_px + across * (sg * fr * half_sw_px)
-                z = np.asarray(sample_line(base[0] + axis[0] * ts, base[1] + axis[1] * ts), float)
+            for z in zz[2 * j:2 * j + 2]:
                 surf, last, gap = z_sh, -1, 0
                 for i, zi in enumerate(z):
-                    if 0 < zi < surf + self.c["edge_jump_m"] and zi > z_sh - 0.4:
+                    if 0 < zi < surf + jump and zi > z_sh - 0.4:
                         surf, last, gap = zi, i, 0
                     elif last >= 0:                       # (below the armpit there may be a gap first)
                         gap += 1
@@ -166,11 +187,10 @@ class BodyShape:
                 if last >= 2:
                     hs.append((ts[last] - 1.0) * torso_m)
             if hs:
-                out[j] = float(np.clip(np.mean(hs), 0.0, 0.14))
+                out[j] = float(np.clip(_mean(hs), 0.0, 0.14))
         return out
 
-    def _update_mould(self, sample_line, hip_px, axis, across, s, f, rate, uv, P_c, fx, fy):
-        c = self.c
+    def _update_mould(self, sample_line, hip_px, axis, across, s, f, rate, uv, P_c, fx, fy, zrows):
         # the body's own frame, in the camera's: every depth sample becomes a point in it, so that a
         # belly standing well forward of the joints is entered at the height it really is at, not
         # where its pixel would be on the joints' plane (the camera looks down or up at it)
@@ -187,10 +207,11 @@ class BodyShape:
         if fwd[2] > 0:
             fwd = -fwd                                    # toward the camera
         T, X, F = [], [], []
-        for t in np.linspace(-0.12, 1.08, 49):
-            us, vs = hip_px[0] + axis[0] * t + across[0] * s, hip_px[1] + axis[1] * t + across[1] * s
-            z = np.asarray(sample_line(us, vs), float)
-            ok = z > 0
+        tt = np.linspace(-0.12, 1.08, 49)[:, None]
+        US, VS = hip_px[0] + axis[0] * tt + across[0] * s, hip_px[1] + axis[1] * tt + across[1] * s
+        Z = np.asarray(sample_line(US.ravel(), VS.ravel()), float).reshape(US.shape)   # the 49 lines in one call
+        OK = Z > 0
+        for us, vs, z, ok in zip(US, VS, Z, OK):
             P = np.stack([(us[ok] - cx) * z[ok] / fx, (vs[ok] - cy) * z[ok] / fy, z[ok]], axis=1) - hip
             T.append(P @ up / torso_m); X.append(P @ right); F.append(P @ fwd)
         T, X, F = np.concatenate(T), np.concatenate(X), np.concatenate(F)
@@ -202,7 +223,7 @@ class BodyShape:
         for k, t in enumerate(GRID_T):
             if t <= GRID_EDGE_T:
                 centre = hip_px + axis * t
-                z = np.asarray(sample_line(centre[0] + across[0] * s, centre[1] + across[1] * s), float)
+                z = zrows[k]
                 x, z0 = self._metres(s / f, z)
                 a = self._width(x, z, z0, self._arms(uv, P_c, centre, unit, across, f)) if x is not None else None
                 if a is not None and not (self.gan[k] > 15 and abs(a - self.ga[k]) > 0.25 * self.ga[k]):
@@ -220,10 +241,10 @@ class BodyShape:
             x, fw = X[row], F[row]
             for j, sc in enumerate(GRID_S):
                 # both sides of a column, so that a turned torso cancels out
-                sides = [float(np.median(fw[m])) for m in (np.abs(x - sg * sc * a) < 0.08 * a for sg in ((1,) if sc == 0 else (-1, 1))) if m.sum() >= 4]
+                sides = [_median(fw[m]) for m in (np.abs(x - sg * sc * a) < 0.08 * a for sg in ((1,) if sc == 0 else (-1, 1))) if np.count_nonzero(m) >= 4]
                 if len(sides) != (1 if sc == 0 else 2):
                     continue
-                v = float(np.mean(sides))
+                v = _mean(sides)
                 if self.gn[k, j] > 15 and abs(v - self.gz[k, j]) > 0.04:
                     continue                              # a hand, a bag, a phone held in front
                 self.gz[k, j] = v if self.gn[k, j] == 0 else self.gz[k, j] + rate * (v - self.gz[k, j])
@@ -236,7 +257,8 @@ class BodyShape:
 
     # ------------------------------------------------------------------ frame
     def update(self, t, sample_line, uv, P_c, vis, fx, fy):
-        """sample_line(us, vs) -> depths (m, 0 = none) at frame pixels; uv: (33, 2) pixels;
+        """sample_line(us, vs) -> depths (m, 0 = none) at frame pixels, each pixel on its own (the
+        lines of a frame are asked for together); uv: (33, 2) pixels;
         P_c: (33, 3) joints in the camera frame (m). Returns the message for the renderer."""
         c = self.c
         if min(vis[L_SHOULDER], vis[R_SHOULDER]) < 0.6 or min(vis[L_HIP], vis[R_HIP]) < 0.5:
@@ -259,9 +281,13 @@ class BodyShape:
         s = np.linspace(-half, half, n)
         rate = 1.0 if self.last_t is None else 1.0 - np.exp(-min(t - self.last_t, 0.5) / c["time_constant_s"])
         self.last_t = t
+        # the lines across the torso, for the levels and for the mould's rows, in one call to the sampler
+        cs = [hip_px + axis * lv for lv in LEVELS + tuple(t for t in GRID_T if t <= GRID_EDGE_T)]
+        zs = np.asarray(sample_line(np.concatenate([cc[0] + across[0] * s for cc in cs]),
+                                    np.concatenate([cc[1] + across[1] * s for cc in cs])), float).reshape(len(cs), n)
         for k, lv in enumerate(LEVELS):
             centre = hip_px + axis * lv
-            z = np.asarray(sample_line(centre[0] + across[0] * s, centre[1] + across[1] * s), float)
+            z = zs[k]
             a, d = self._level(s / f, z, self._arms(uv, P_c, centre, axis / np.hypot(*axis), across, f))
             if a is None:
                 continue
@@ -272,7 +298,7 @@ class BodyShape:
             if d is not None:
                 self.d[k] = d if self.d[k] == 0 else self.d[k] + rate * (d - self.d[k])
             self.n[k] += 1
-        self._update_mould(sample_line, hip_px, axis, across, s, f, rate, uv, P_c, fx, fy)
+        self._update_mould(sample_line, hip_px, axis, across, s, f, rate, uv, P_c, fx, fy, zs[len(LEVELS):])
         return self.message()
 
     def message(self):

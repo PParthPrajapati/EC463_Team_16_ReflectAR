@@ -67,7 +67,6 @@ namespace ReflectAR
 		FPart Parts[Total];
 		TArray<V3> CapsuleV, CapsuleN, SphereV, SphereN;
 		TArray<int32> CapsuleT, SphereT;
-		int VertsPerCapsule = 0, VertsPerSphere = 0;
 
 		static void Place(FPart& P, const V3& a, const V3& b, float rx, float rz, const V3& FwdHint);
 		void PlaceExposed(int i, const V3& a, const V3& b, float rx, float rz, const V3& FwdHint, float m, bool bMasked);

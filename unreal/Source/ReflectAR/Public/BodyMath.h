@@ -21,7 +21,7 @@ namespace ReflectAR
 	/** BlazePose landmark indices used by the renderer. */
 	namespace LM
 	{
-		constexpr int Nose = 0, LEye = 2, REye = 5, LEar = 7, REar = 8,
+		constexpr int LEar = 7, REar = 8,
 			LShoulder = 11, RShoulder = 12, LElbow = 13, RElbow = 14, LWrist = 15, RWrist = 16,
 			LPinky = 17, RPinky = 18, LIndex = 19, RIndex = 20, LThumb = 21, RThumb = 22,
 			LHip = 23, RHip = 24, LKnee = 25, RKnee = 26, LAnkle = 27, RAnkle = 28;

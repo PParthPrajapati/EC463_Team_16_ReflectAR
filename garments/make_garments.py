@@ -77,7 +77,7 @@ def _ellipse_A(D, perim):
 def place_bodice(pan, UV, front, clear=0.03):
     hem_y = pan.place["hem_y"]
     ys = np.arange(hem_y - 0.02, 0.66, 0.002)
-    a, d = gp_body.torso_radii(ys)
+    _, d = gp_body.torso_radii(ys)
     sh = np.sqrt(np.maximum(0.05 ** 2 - (ys - 0.5) ** 2, 0))
     zb = np.maximum(d, sh)
     zenv = np.maximum.accumulate(zb[::-1])[::-1] + clear      # hangs straight down from above
@@ -517,7 +517,7 @@ def orient(b, d):
     return flip
 
 
-def colours(b, d):
+def colours(d):
     X, F, m = d["X"], d["F"], d["m"]
     dist, bn = gp_body.sdf(X)
     seed = np.zeros(m, bool)
@@ -547,7 +547,7 @@ def colours(b, d):
     return C
 
 
-def checks(b, d, log):
+def checks(d, log):
     X, F = d["X"], d["F"]
     dist, _ = gp_body.sdf(X)
     c = X[F].mean(1)
@@ -728,8 +728,8 @@ def main():
         fair(d)
         untangle(d, log)
         orient(b, d)
-        colours(b, d)
-        chk = checks(b, d, log)
+        colours(d)
+        checks(d, log)
         X, F = d["X"], d["F"]
         N = vertex_normals_w(X, F)
         UV = layout_uv(b)
@@ -738,8 +738,8 @@ def main():
         ch_body = gp_body.chest_circumference(0.30)
         hull, loop = measure(d, 0.30)
         hem = b["g2"]["hem_y"]
-        hy = hem_height(b, d)
-        hh, hl = measure(d, hy + 0.02)
+        hy = hem_height(d)
+        hh, _ = measure(d, hy + 0.02)
         log("  %s: verts %d tris %d  chest hull %.3f (body %.3f, ease %.3f) loop %.3f  hem y %.3f (target %.3f) "
             "hem hull %.3f" % (key, len(X), len(F), hull, ch_body, hull - ch_body, loop, hy, hem, hh))
         if a.work:
@@ -757,7 +757,7 @@ def vertex_normals_w(X, F):
     return n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-12)
 
 
-def hem_height(b, d):
+def hem_height(d):
     """Mean height of the bottom opening (lowest boundary loop) at the centre front/back."""
     X, F = d["X"], d["F"]
     E = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)

@@ -5,6 +5,8 @@ namespace ReflectAR
 {
 	// extra radius of exposed parts (m, for a 0.36 m shoulder span); the mask trims it back
 	static constexpr float ArmMargin = 0.03f, HandMargin = 0.035f, HeadMargin = 0.05f;
+	// how much further from the viewer the torso, thighs and sleeved arms are drawn (m, same span)
+	static constexpr float SetBack = 0.04f;
 
 	struct FLegSeg { int a, b; float r; };
 	static const FLegSeg LegSegs[4] =
@@ -206,8 +208,14 @@ namespace ReflectAR
 		// of the garment, and where the garment is cut closer than they are thick (a hip measured
 		// shallow by a camera looking down at the user) they came through its front: on the mirror,
 		// where the stand-ins are black, a hole in the garment.
-		Props(Torso, false, 0.04f * u, V3::ZeroVector);
-		for (int i = 0; i < 2; i++) Props(Legs + i, false, 0.04f * u, V3::ZeroVector);
+		Props(Torso, false, SetBack * u, V3::ZeroVector);
+		for (int i = 0; i < 2; i++) Props(Legs + i, false, SetBack * u, V3::ZeroVector);
+		// So are the arms inside a sleeve and the shoulder slopes under the yoke, by about their own
+		// thickness. The far side of a sleeve is a sleeve's width behind its near side, so they still
+		// hide it; but the cloth trails a fast arm, and bunches where an arm is pressed to the body,
+		// and they came through it there: the user's own sleeve in a hole in the garment's.
+		for (int i = 0; i < 4; i++) Props(Covered + i, false, SetBack * u, V3::ZeroVector);
+		for (int s = 0; s < 2; s++) Props(Traps + s, false, 0.03f * u, V3::ZeroVector);
 		Props(NeckShell, bMasked, 0.025f * u, Offset(MaskJoints, J, LM::LShoulder, LM::RShoulder));
 		if (Cover.Num() > MaxCover) Cover.SetNum(MaxCover);
 		for (int i = 0; DevHide && i < Total; i++) if (DevHide & (1u << i)) Parts[i].Scale = V3::ZeroVector;

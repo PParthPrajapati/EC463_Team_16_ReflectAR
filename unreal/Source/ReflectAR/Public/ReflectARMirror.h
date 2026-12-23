@@ -87,13 +87,12 @@ public:
 	 *  or previous (-) garment, -1..1. 0 when no swipe is under way; it returns to 0 when a swipe
 	 *  completes (Current changes then) or is abandoned. */
 	float BrowseDrag = 0.f;
-	/** Which hand is swiping ("left" / "right"), or empty. */
-	FString BrowseHand;
 	/** Direction (+1 next, -1 previous) and local time of the last garment change. */
 	int32 LastBrowseDir = 0;
 	double LastBrowseTime = -10;
 	bool bTracked = false;
-	FString LatencyLine;
+	/** The debug overlay's line on latency, prediction and occlusion, as of the last Tick. */
+	FString LatencyLine() const;
 	FString ToastText;
 	double ToastTime = -10;
 	float ScaleAdjust = 1.f;                       // mirror calibration: picture size on top of screen.picture_scale
@@ -142,6 +141,11 @@ private:
 	ReflectAR::V3 MaskJoints[ReflectAR::LM::Count];
 	TArray<FGarmentSlot> Garments;
 	bool bProxyCreated = false, bFeedCreated = false;
+	ReflectAR::FCamInfo FeedQuadCam;               // the camera the feed quad's corners were last uploaded for
+	// the textures last given to the proxy and feed materials (weak: a new texture at an old one's address is still new)
+	TWeakObjectPtr<UTexture2D> ProxyMaskSet, ProxyFeedSet, FeedTexSet;
+	bool bProxyTexSet = false, bFeedTexSet = false;
+	bool bMaskOnShown = false;                     // the last Tick's occluders were trimmed to the person mask (for LatencyLine)
 	float Visible = 0.f;
 	bool bHadBody = false;
 	double LastTracked = -10;

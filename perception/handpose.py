@@ -41,8 +41,7 @@ class HandPose:
         if flag > 1.0 or flag < 0.0:
             flag = float(sigmoid(flag))
         lm = res[0].reshape(21, 3)
-        uv = lm[:, :2] @ M[:, :2].T + M[:, 2]
-        return {"uv": uv, "score": flag, "curl": finger_curl(lm[:, :2])}
+        return {"score": flag, "curl": finger_curl(lm[:, :2])}
 
 
 def finger_curl(pts):

@@ -129,9 +129,11 @@ def build_collection():
 NORMAL_CODE = """float3 n = N * 2 - 1;
 // soft drape folds (centimetres wide) under the weave
 n = normalize(float3(n.xy + (F.xy * 2 - 1) * Amt, n.z));
-// Cancel the two-sided back-face flip: the garment is lit by its outward normal on both sides, so
-// shading doesn't depend on triangle winding (the CameraFeed view is mirrored).
-return float3(n.xy, n.z * Sign);"""
+// Cancel the two-sided back-face flip (it depends on triangle winding, and the CameraFeed view is
+// mirrored), then light the side that is seen: cloth crumpled between an arm and the body turns
+// its inside to the viewer in patches, and lit by its outward normal those were black: holes in
+// the garment, and on the mirror, where black is see-through, holes through it.
+return float3(n.xy, n.z * Sign * (dot(Nv, Cv) < 0 ? -1 : 1));"""
 
 # Base colour: what a flat texture leaves out.
 SHADE_CODE = """float3 c = Base * (0.86 + 0.28 * Dye);                 // dye and wear are never perfectly even
@@ -166,10 +168,14 @@ def build_fabric(mpc, fade):
     link(tinted, "", col, "Base")
     link(fold, "A", col, "Dye")
     link(vc, "", col, "VC")
-    link(node(m, unreal.MaterialExpressionVertexNormalWS, -1000, -150), "", col, "Nv")
-    link(node(m, unreal.MaterialExpressionCameraVectorWS, -1000, -50), "", col, "Cv")
+    n = custom(m, -700, 0, NORMAL_CODE, ["N", "Sign", "F", "Amt", "Nv", "Cv"], unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    # Both the shade and the normal ask which side of the cloth is seen, from the same two vectors.
+    nv = node(m, unreal.MaterialExpressionVertexNormalWS, -1000, -150)
+    cv = node(m, unreal.MaterialExpressionCameraVectorWS, -1000, -50)
+    for dst in (col, n):
+        link(nv, "", dst, "Nv")
+        link(cv, "", dst, "Cv")
     link(col, "", attrs, "BaseColor")
-    n = custom(m, -700, 0, NORMAL_CODE, ["N", "Sign", "F", "Amt"], unreal.CustomMaterialOutputType.CMOT_FLOAT3)
     link(nrm, "RGB", n, "N")
     link(node(m, unreal.MaterialExpressionTwoSidedSign, -1000, 150), "", n, "Sign")
     link(fold, "RGB", n, "F")

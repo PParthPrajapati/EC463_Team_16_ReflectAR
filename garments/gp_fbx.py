@@ -27,10 +27,6 @@ def _arr(name, a, fmt, indent):
     return "%s%s: *%d {\n%s\ta: %s\n%s}\n" % (indent, name, len(a), indent, s, indent)
 
 
-def _f(v):
-    return "%.6f" % v
-
-
 def write(path, name, X, F, N, UV, UVidx, C):
     """X (n,3) canonical metres; F (m,3) triangles wound so cross(b-a, c-a) points outward in
     canonical coordinates; N (n,3) vertex normals; UV (k,2) and UVidx (m,3) per corner;

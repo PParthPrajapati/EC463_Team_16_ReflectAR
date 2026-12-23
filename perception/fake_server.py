@@ -38,7 +38,6 @@ def skeleton(t, script):
     turn = 0.0 if still else 0.35 * math.sin(t * 0.5)
     # arm swing / wave
     for side, (e, w, hs) in {"l": (13, 15, (17, 19, 21)), "r": (14, 16, (18, 20, 22))}.items():
-        sgn = -1 if side == "l" else 1
         ang = 0.4 * math.sin(t * 2 + (0 if side == "l" else math.pi))
         sh = J[11 if side == "l" else 12]
         def rot(p, a, piv):
@@ -133,21 +132,21 @@ def main():
         if args.script == "fist":
             if (t % 12) < 7 and (t % 12) > 1:
                 prog = min(((t % 12) - 1) / 5, 1.0)
-                if prog >= 1.0 and seq % 1 == 0 and not getattr(main, "fired", False):
+                if prog >= 1.0 and not getattr(main, "fired", False):
                     events.append("select"); main.fired = True
             else:
                 prog = 0.0; main.fired = False
-        swipe_p, swipe_h = 0.0, ""
+        swipe_p = 0.0
         if args.script == "swipe":                  # the real detector, on the projected skeleton
             c = J - np.array(cfg["camera_pose"]["pos_m"])
             uv = np.stack([K.fx * -c[:, 0] / c[:, 2] + K.cx, K.fy * -c[:, 1] / c[:, 2] + K.cy], axis=1)
             events += gest.update(now, J, np.full(33, 0.99), {}, uv)
-            swipe_p, swipe_h = gest.swipe_progress, gest.swipe_hand
+            swipe_p = gest.swipe_progress
         d = float(J[23:25, 2].mean())
         rng = "too_close" if d < 1.0 else "too_far" if d > 3.0 else "ok"
         msg = {"t": now, "seq": seq, "tracked": True, "range": rng, "dist": d, "events": events,
                "fist_progress": prog if prog < 1 else 0.0, "fist_hand": "right" if prog > 0 else "",
-               "swipe_progress": round(swipe_p, 3), "swipe_hand": swipe_h,
+               "swipe_progress": round(swipe_p, 3),
                "joints": J.ravel().round(4).tolist(), "vel": V.ravel().round(3).tolist(), "vis": [0.99] * 33,
                "eye": eye.round(4).tolist(), "eye_vel": ((V[2] + V[5]) / 2).round(3).tolist(),
                "cam": {**K.as_dict(), "pos": cfg["camera_pose"]["pos_m"], "tilt": 0.0}, "screen": cfg["screen"],

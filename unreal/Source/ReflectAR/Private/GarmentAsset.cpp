@@ -80,13 +80,6 @@ namespace ReflectAR
 				SCol.Add(RCol[i]);
 				Grid.FindOrAdd(C).Add(Found);
 			}
-			else
-			{
-				Out.WeldedAway++;
-				const FColor& A = SCol[Found]; const FColor& B = RCol[i];
-				const int32 D = FMath::Max3(FMath::Abs(A.R - B.R), FMath::Abs(A.G - B.G), FMath::Abs(A.B - B.B));
-				Out.MaxColorMismatch = FMath::Max(Out.MaxColorMismatch, D / 255.f);
-			}
 			Out.RenderToSim[i] = Found;
 		}
 		const int32 Ns = Out.Pos.Num();
@@ -127,9 +120,6 @@ namespace ReflectAR
 		}
 		if (Degenerate)
 			UE_LOG(LogTemp, Warning, TEXT("ReflectAR: garment %s: %d triangles collapsed by the weld (tolerance %.2f mm too large?)."), *Out.Name, Degenerate, Tol * 1000.f);
-
-		Out.BoundsMin = V3(BIG_NUMBER); Out.BoundsMax = V3(-BIG_NUMBER);
-		for (const V3& p : Out.Pos) { Out.BoundsMin = V3::Min(Out.BoundsMin, p); Out.BoundsMax = V3::Max(Out.BoundsMax, p); }
 		return true;
 	}
 }

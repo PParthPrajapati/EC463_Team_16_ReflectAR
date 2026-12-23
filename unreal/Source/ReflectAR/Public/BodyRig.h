@@ -55,11 +55,10 @@ namespace ReflectAR
 		float Vis[LM::Count] = {};
 		bool Valid = false;
 
-		V3 HipC, ShC, NeckBase, HeadC;
+		V3 HipC, ShC, HeadC;
 		V3 Right = VRight, Up = VUp, Fwd = VFwd;     // chest frame (Right = user's right)
 		V3 PRight = VRight, PFwd = VFwd;             // pelvis frame (shares Up)
 		float ShoulderW = 0.36f, HipW = 0.22f, TorsoLen = 0.5f, HeadR = 0.1f;
-		float ArmLenL = 0.55f, ArmLenR = 0.55f;
 		float UpperL = 0.29f, UpperR = 0.29f, ForeL = 0.26f, ForeR = 0.26f;
 
 		/** Measured torso half-width relative to the generic model at FBodyShape::Levels (1 = average). */
@@ -97,6 +96,7 @@ namespace ReflectAR
 	private:
 		bool bMeasured = false;
 		void Derive(bool bResetMeasures);
+		void ClearArmsOfTorso();
 		float Seg(int a, int b) const { return FVector3f::Distance(J[a], J[b]); }
 
 		// depth stabilisation

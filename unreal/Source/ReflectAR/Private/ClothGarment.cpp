@@ -133,6 +133,37 @@ namespace ReflectAR
 			R->ERest[i] = V3::Distance(D->Rest[R->EA[i]], D->Rest[R->EB[i]]) * (1.f + Slack * Free(R->EA[i], R->EB[i]));
 		for (int i = 0; i < R->BA.Num(); i++)
 			R->BRest[i] = V3::Distance(D->Rest[R->BA[i]], D->Rest[R->BB[i]]) * (1.f + Slack * Free(R->BA[i], R->BB[i]));
+		// The solver applies the bending constraints one after another, each reading and writing only
+		// its own two vertices, so two constraints with no vertex in common give the same result in
+		// either order. Put them in dependency levels (a constraint's level is one more than the highest
+		// level so far of either of its vertices) and sort by level, keeping the order within a level:
+		// two constraints that share a vertex are always in different levels, the earlier one lower, so
+		// they stay in their order and the cloth comes out bit for bit the same. Neighbouring
+		// constraints in the sorted list then seldom touch the same vertex, so the processor no longer
+		// has to wait for one to finish before it starts the next.
+		{
+			const int M = R->BA.Num();
+			TArray<int32> Level, LastLevel, Start;
+			Level.SetNumUninitialized(M); LastLevel.Init(0, N);
+			int32 MaxLevel = 0;
+			for (int k = 0; k < M; k++)
+			{
+				const int32 L = FMath::Max(LastLevel[R->BA[k]], LastLevel[R->BB[k]]) + 1;
+				Level[k] = L; LastLevel[R->BA[k]] = LastLevel[R->BB[k]] = L;
+				MaxLevel = FMath::Max(MaxLevel, L);
+			}
+			Start.Init(0, MaxLevel + 2);                              // counting sort: stable
+			for (int k = 0; k < M; k++) Start[Level[k] + 1]++;
+			for (int l = 1; l < Start.Num(); l++) Start[l] += Start[l - 1];
+			TArray<int32> SA, SB; TArray<float> SRest;
+			SA.SetNumUninitialized(M); SB.SetNumUninitialized(M); SRest.SetNumUninitialized(M);
+			for (int k = 0; k < M; k++)
+			{
+				const int32 To = Start[Level[k]]++;
+				SA[To] = R->BA[k]; SB[To] = R->BB[k]; SRest[To] = R->BRest[k];
+			}
+			R->BA = MoveTemp(SA); R->BB = MoveTemp(SB); R->BRest = MoveTemp(SRest);
+		}
 		// for shading: neighbours per vertex, and distance along the cloth from the nearest edge
 		// of the garment (an edge used by one triangle), relaxed over the mesh edges
 		float SumE = 0.f;
@@ -171,6 +202,15 @@ namespace ReflectAR
 		const int N = Data->Rest.Num();
 		X.SetNum(N); Prev.SetNum(N); Target.SetNum(N); LastTarget.SetNum(N); SimN.SetNum(N);
 		Lap.SetNum(N); Ao.Init(1.f, N);
+		// how much of each vertex is sleeve, and on which part of which arm
+		ArmW.Init(0.f, N); ArmBone.Init(2, N);
+		for (int i = 0; i < N; i++)
+		{
+			const FBoneWeights& Bw = Data->Weights[i];
+			float Best = 0.f;
+			for (int k = 0; k < 4; k++)
+				if (Bw.Bone[k] >= 2) { ArmW[i] += Bw.W[k]; if (Bw.W[k] > Best) { Best = Bw.W[k]; ArmBone[i] = uint8(Bw.Bone[k]); } }
+		}
 
 		const int Rn = Data->RenderToSim.Num();
 		BodySection = FMeshSection();
@@ -221,14 +261,40 @@ namespace ReflectAR
 	{
 		const V3* J = Body.J;
 		const V3 dUL = J[LM::LElbow] - J[LM::LShoulder], dUR = J[LM::RElbow] - J[LM::RShoulder];
-		const FFrame UpL = Frame(J[LM::LShoulder], dUL, Body.Fwd), UpR = Frame(J[LM::RShoulder], dUR, Body.Fwd);
+		// Each arm bone is its parent's frame swung the shortest way onto the bone's direction: no
+		// twist about the arm. Built against a fixed "forward" instead, the frame spun about the arm
+		// whenever the arm pointed towards or away from the camera, and a sleeve skinned between two
+		// bones a half turn apart was wrung into a ribbon.
+		const FFrame Chest = Body.ChestFrame();
+		const FFrame& RC = RestFrames[1];
+		auto Carried = [&](const FFrame& Rest)               // a rest frame's axes, turned with the chest
+		{
+			FFrame f;
+			auto T = [&](const V3& v) { return Chest.x * Dot(v, RC.x) + Chest.y * Dot(v, RC.y) + Chest.z * Dot(v, RC.z); };
+			f.x = T(Rest.x); f.y = T(Rest.y); f.z = T(Rest.z);
+			return f;
+		};
+		auto Swung = [](const FFrame& Ref, const V3& Origin, const V3& Along, const V3& FwdHint)
+		{
+			const float Len = Along.Size();
+			const V3 b = Len > 1e-4f ? Along / Len : Ref.y;
+			const float c = Dot(Ref.y, b);
+			if (c < -0.9f) return Frame(Origin, b, FwdHint);   // folded right back: any twist is as good
+			const V3 Ax = Cross(Ref.y, b);
+			auto R = [&](const V3& v) { return v * c + Cross(Ax, v) + Ax * (Dot(Ax, v) / (1.f + c)); };
+			FFrame f;
+			f.o = Origin; f.y = b; f.z = Normalized(ProjectOnPlane(R(Ref.z), b)); f.x = Cross(f.y, f.z);
+			return f;
+		};
+		const FFrame UpL = Swung(Carried(RestFrames[2]), J[LM::LShoulder], dUL, Body.Fwd);
+		const FFrame UpR = Swung(Carried(RestFrames[3]), J[LM::RShoulder], dUR, Body.Fwd);
 		const FFrame Cur[6] =
 		{
-			Body.PelvisFrame(), Body.ChestFrame(), UpL, UpR,
-			Frame(J[LM::LElbow], J[LM::LWrist] - J[LM::LElbow], UpL.z),
-			Frame(J[LM::RElbow], J[LM::RWrist] - J[LM::RElbow], UpR.z),
+			Body.PelvisFrame(), Chest, UpL, UpR,
+			Swung(UpL, J[LM::LElbow], J[LM::LWrist] - J[LM::LElbow], UpL.z),
+			Swung(UpR, J[LM::RElbow], J[LM::RWrist] - J[LM::RElbow], UpR.z),
 		};
-		for (int b = 0; b < 6; b++) SkinM[b] = FAffine::Between(RestFrames[b], Cur[b]);
+		for (int b = 0; b < 6; b++) { SkinM[b] = FAffine::Between(RestFrames[b], Cur[b]); BoneAxis[b] = Cur[b].y; }
 		const TArray<FBoneWeights>& W = Data->Weights; const TArray<V3>& R = Data->Rest;
 		for (int i = 0; i < R.Num(); i++)
 		{
@@ -355,6 +421,9 @@ namespace ReflectAR
 			ColBound[c] = Rr * Rr;
 		}
 		const float SkinRate = h * 60.f;
+		// how far a sewn-on vertex is pulled to the body in one substep: the same in every substep
+		SkinBlend.SetNumUninitialized(N, EAllowShrinking::No);
+		for (int i = 0; i < N; i++) SkinBlend[i] = SkinK[i] > 0.f ? 1.f - FMath::Pow(1.f - SkinK[i], SkinRate) : 0.f;
 
 		for (int s = 0; s < Steps; s++)
 		{
@@ -394,7 +463,7 @@ namespace ReflectAR
 			{
 				V3 P = X[i];
 				const V3 T = Target[i];
-				if (SkinK[i] > 0.f) P = LerpU(P, T, 1.f - FMath::Pow(1.f - SkinK[i], SkinRate));
+				if (SkinK[i] > 0.f) P = LerpU(P, T, SkinBlend[i]);
 				const float M = MaxDist[i];
 				if (M > 0.02f)                                   // the yoke is sewn on: nothing to collide
 				{
@@ -428,6 +497,14 @@ namespace ReflectAR
 				// puts it. In and out, and sideways, it is free up to the leash.
 				const float Down = Dot(Off, Body.Up);
 				if (Down < -MaxSag) Off -= Body.Up * (Down + MaxSag);
+				// Nor does a sleeve travel far along the arm: a loose one, after the arms had been
+				// raised, stayed gathered at the elbow for seconds and left the forearm bare.
+				if (ArmW[i] > 0.5f)
+				{
+					const V3 Ax = BoneAxis[ArmBone[i]];
+					const float Al = Dot(Off, Ax), Lim = MaxSlide * Body.Unit();
+					if (FMath::Abs(Al) > Lim) Off -= Ax * (Al - FMath::Clamp(Al, -Lim, Lim));
+				}
 				if (Off.SizeSquared() > M * M) Off = Normalized(Off) * M;
 				X[i] = T + Off;
 			}

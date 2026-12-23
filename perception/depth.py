@@ -25,7 +25,6 @@ class MonoDepth:
         self.depth = None                  # (IN_H, IN_W) metres from camera
         self.stamp = 0.0
         self.hz = 0.0
-        self._run = True
         threading.Thread(target=self._loop, daemon=True).start()
 
     def submit(self, bgr):
@@ -33,7 +32,7 @@ class MonoDepth:
             self._frame = bgr
 
     def _loop(self):
-        while self._run:
+        while True:
             with self._lock:
                 f, self._frame = self._frame, None
             if f is None:
@@ -63,6 +62,3 @@ class MonoDepth:
         win = d[max(y - r, 0):y + r + 1, max(x - r, 0):x + r + 1]
         win = win[(win > 0.2) & (win < 8.0)]
         return float(np.median(win)) if win.size else None
-
-    def stop(self):
-        self._run = False

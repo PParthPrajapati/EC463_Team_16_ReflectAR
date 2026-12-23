@@ -45,41 +45,11 @@ def say(text, wait=True):
         p.wait()
 
 
-def open_camera(cfg, tries=4):
-    """macOS's camera service (UVCAssistant) claims the colour interface as soon as the camera
-    enumerates, and librealsense then fails with "failed to set power state". Stop the service
-    (launchd restarts it on demand) and open the camera straight away, without a reset, which
-    would hand it back to the service."""
-    # the service comes back within a fraction of a second and claims the camera again, so it
-    # is kept down until our streams are running (after that the camera is ours)
-    stop = threading.Event()
-
-    def keep_down():
-        while not stop.is_set():
-            subprocess.run(["killall", "-9", "UVCAssistant"], capture_output=True)
-            time.sleep(0.05)
-
-    if sys.platform == "darwin":
-        threading.Thread(target=keep_down, daemon=True).start()
-        time.sleep(0.3)
-    os.environ["RS_NO_RESET"] = "1"
-    err = None
+def open_camera(cfg):
     try:
-        for attempt in range(tries):
-            if attempt:
-                try:
-                    realsense._reset(realsense.rs.context().query_devices()[0])
-                except (RuntimeError, IndexError) as e:
-                    print(f"[record] reset failed ({e})", flush=True)
-                    time.sleep(3)
-            try:
-                return realsense.RealSenseCamera({**cfg, "start_tries": 1})
-            except RuntimeError as e:
-                err = e
-                print(f"[record] attempt {attempt + 1}/{tries}: {e}", flush=True)
-    finally:
-        stop.set()
-    raise SystemExit(f"Could not open the RealSense: {err}")
+        return realsense.open_camera(cfg)
+    except RuntimeError as e:
+        raise SystemExit(f"Could not open the RealSense: {e}")
 
 
 def main():

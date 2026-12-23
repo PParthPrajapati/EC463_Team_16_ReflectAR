@@ -119,7 +119,7 @@ def annotate(frame, res, stickers):
 def preview(args):
     """5 s of frames: how often each sticker colour finds a sticker at both shoulders."""
     os.makedirs(args.out, exist_ok=True)
-    cfg, pose, cam, depth = open_pipeline()
+    _, pose, cam, _ = open_pipeline()
     colors = sorted(COLORS) if args.color == "auto" else [args.color]
     hits = {c: 0 for c in colors}
     seq, t_end, n = 0, time.time() + 5, 0

@@ -95,8 +95,7 @@
         0.004,
         0.02
       ]
-    },
-    "scale_ema": 0.05
+    }
   },
   "predict": {
     "_note": "Sent to Unity, which extrapolates the pose to each rendered frame's display time: x + v*tau*(1-exp(-h/tau)), h <= max_horizon_s. blend_tc_s eases the hand-over when a new perception frame arrives.",
@@ -138,7 +137,6 @@
     "_mirror_port_note": "second renderer: the mirror output (garments alone on black). It gets the pose and the person mask, not the camera images. 0 = off",
     "mirror_port": 5567,
     "jpeg_width": 960,
-    "jpeg_quality": 75,
     "_mask_note": "person-mask width sent to Unity for occlusion (0 = off)",
     "mask_width": 256
   }

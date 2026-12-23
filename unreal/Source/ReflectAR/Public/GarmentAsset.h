@@ -43,10 +43,6 @@ namespace ReflectAR
 		TArray<int32> RenderToSim;      // render vertex -> simulation vertex
 		TArray<V2> UV;                  // per render vertex: metres of fabric as in the FBX (the importer's V flip undone), grain along V
 		TArray<int32> RenderTris;       // into the render vertices; triangle i matches Tris' triangle i
-
-		V3 BoundsMin = V3::ZeroVector, BoundsMax = V3::ZeroVector;
-		int32 WeldedAway = 0;           // render vertices merged into another one by the weld
-		float MaxColorMismatch = 0.f;   // largest colour difference between render vertices welded together
 	};
 
 	/**

@@ -129,7 +129,6 @@ class BlazePose:
             return None
         raw = res[0].reshape(39, 5)
         uv = raw[:, :2] @ M[:, :2].T + M[:, 2]
-        z = raw[:, 2] * side / LM_SIZE
         vis = sigmoid(raw[:, 3])
         pres = sigmoid(raw[:, 4])
 
@@ -144,8 +143,8 @@ class BlazePose:
         # next-frame ROI from auxiliary keypoints 33 (hip centre) / 34 (above head)
         self.roi = roi_from_points(uv[33], uv[34])
         return {
-            "uv": uv[:33], "z_px": z[:33], "vis": np.minimum(vis, pres)[:33],
-            "world": world[:33], "score": flag, "seg": seg, "seg_affine": M,
+            "uv": uv[:33], "vis": np.minimum(vis, pres)[:33],
+            "world": world[:33], "seg": seg, "seg_affine": M,
         }
 
 

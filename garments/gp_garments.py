@@ -8,7 +8,6 @@ coordinates are metres of fabric: u across, v along the grain (up the body, up t
 import numpy as np
 
 from gp_pattern import Panel, Seam, bezier, line, polylen, split_at
-import gp_body
 
 WRIST_L = 0.565       # cuff edge: distance along the arm from the shoulder joint (wrist at 0.55)
 HPS_Y = 0.562          # high point shoulder (side neck point) on the mannequin, plus thickness

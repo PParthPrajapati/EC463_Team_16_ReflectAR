@@ -91,7 +91,6 @@ class Cloth:
         self.seams = None
         self.seam_k = 0.0
         self.cf = np.zeros(0, int)
-        self.excl = None
         self.self_r = 0.0
         self.compress = 1.0
         self.friction = 0.4
@@ -142,7 +141,7 @@ class Cloth:
             p[a] -= corr * wa[:, None]
             p[b] += corr * wb[:, None]
 
-    def _collide_body(self, p, prev=None):
+    def _collide_body(self, p):
         dist, nrm = gp_body.sdf(p)
         pen = dist < self.thick
         if pen.any():
@@ -270,15 +269,6 @@ class Cloth:
         np.add.at(cnt, vi[need], 1)
         m = cnt > 0
         p[m] += push[m] / cnt[m, None]
-
-    def normals(self, p=None):
-        p = self.x if p is None else p
-        F = self.F
-        fn = np.cross(p[F[:, 1]] - p[F[:, 0]], p[F[:, 2]] - p[F[:, 0]])
-        n = np.zeros_like(p)
-        for k in range(3):
-            np.add.at(n, F[:, k], fn)
-        return n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-12)
 
     # ------------------------------------------------------------ step
     def step(self, dt, gravity=9.81, iters=12, damping=0.02, seam_cap=0.002, body=True, accel=None):

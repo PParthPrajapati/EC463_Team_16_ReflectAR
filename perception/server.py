@@ -1,23 +1,23 @@
 """ReflectAR perception service.
 
 Camera -> BlazePose (OpenVINO) + metric depth -> 3D joints/eye in the
-Mirror frame -> gestures + range check -> TCP stream to Unity.
+Mirror frame -> gestures + range check -> TCP stream to the renderer.
 
 Depth comes from an Intel RealSense when one is connected (measured, aligned to the colour
 frame; see realsense.py), otherwise from a webcam + Depth Anything mono depth fused with the
 skeleton-size cue.
 
-Wire format (TCP, Python is the server, Unity connects):
+Wire format (TCP, Python is the server, the renderer connects):
     1 byte type ('J' = JSON tracking frame, 'R' = raw camera image, 'M' = person mask)
     4 byte big-endian payload length
     payload: 'J' = UTF-8 JSON; 'R' = 8-byte big-endian float64 capture time + uint16 width +
                    uint16 height + RGB24 pixels (rows bottom first, ready for a texture upload). Raw over localhost costs far
-                   less CPU than a JPEG encode here plus a decode on Unity's main thread;
+                   less CPU than a JPEG encode here plus a decode in the renderer;
              'M' = float64 capture time + uint16 width + uint16 height + person mask
                    (uint8, rows top first, 255 = person) used to trim the occlusion proxy
 
 Latency: each 'J' frame carries joint positions *and velocities* at the frame's capture time
-'t' plus its send time 't_send'; Unity extrapolates them to the moment each rendered frame
+'t' plus its send time 't_send'; the renderer extrapolates them to the moment each rendered frame
 reaches the screen (see filters.PosePredictor, TrackingClient.Predict).
 
 Run:  .venv/bin/python server.py [--snapshot debug.jpg] [--no-image]
@@ -100,8 +100,8 @@ class Streamer:
     that nor the larger write delays the pose.
     """
 
-    def __init__(self, host, port, jpeg_width=960, jpeg_quality=75, latency_log=None, mirror_port=0):
-        self.jpeg_w, self.jpeg_q = jpeg_width, jpeg_quality
+    def __init__(self, host, port, jpeg_width=960, latency_log=None, mirror_port=0):
+        self.jpeg_w = jpeg_width                     # width the camera image is sent at (raw RGB24, not a JPEG)
         # latency test: one CSV row per sent frame with its per-stage host times (s, time.time())
         self.lat_log = None
         if latency_log:
@@ -111,7 +111,7 @@ class Streamer:
         self.conns = {}                              # port -> connection
         self.lock = threading.Condition()
         self.json_msg = None
-        self.image = None                            # (capture time, BGR frame or JPEG bytes)
+        self.image = None                            # (capture time, BGR frame)
         self.mask = None                             # (capture time, uint8 mask)
         for prt, images in ((port, True), (mirror_port, False)):
             if not prt:
@@ -175,7 +175,7 @@ class Streamer:
                             h, w = frame.shape[:2]
                             fw, fh = self.jpeg_w, int(h * self.jpeg_w / w)
                             small = cv2.resize(frame, (fw, fh), interpolation=cv2.INTER_AREA)
-                            rgb = cv2.cvtColor(cv2.flip(small, 0), cv2.COLOR_BGR2RGB).tobytes()   # bottom row first, like a Unity texture
+                            rgb = cv2.cvtColor(cv2.flip(small, 0), cv2.COLOR_BGR2RGB).tobytes()   # bottom row first
                             rgb = b"R" + struct.pack(">IdHH", len(rgb) + 12, t_img, fw, fh) + rgb
                         conn.sendall(rgb)
                 except OSError:
@@ -295,7 +295,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="calib/config.json")
     ap.add_argument("--snapshot", help="write an annotated debug frame here every second")
-    ap.add_argument("--no-image", action="store_true", help="don't stream camera JPEGs")
+    ap.add_argument("--no-image", action="store_true", help="don't stream the camera image")
     ap.add_argument("--video", help="replay a recorded video file instead of the webcam")
     ap.add_argument("--recording", metavar="DIR", help="play a tools/record_spin.py recording (colour + depth) "
                     "back as if it were the RealSense")
@@ -339,7 +339,7 @@ def main():
         if args.calib_dist:
             raise SystemExit("--calib-dist is only for the webcam: the RealSense measures distance directly")
         rc = cc.get("realsense", {})
-        cam = realsense.RealSenseCamera(rc)
+        cam = realsense.open_camera(rc)
         depth = realsense.SensorDepth(cam)
         print(f"[cam] RealSense: {cam.desc}")
         if not cam.usb.startswith("3"):
@@ -358,7 +358,7 @@ def main():
     H, W = frame.shape[:2]
     K = Intrinsics(**cam.intrinsics) if sensor else Intrinsics.load(cc, W, H)
     to_mirror = CameraToMirror(cfg["camera_pose"])
-    net = Streamer(cfg["net"]["host"], cfg["net"]["port"], cfg["net"]["jpeg_width"], cfg["net"]["jpeg_quality"],
+    net = Streamer(cfg["net"]["host"], cfg["net"]["port"], cfg["net"]["jpeg_width"],
                    args.latency_log, cfg["net"].get("mirror_port", 0))
     gest = Gestures(cfg["gestures"])
     shape = BodyShape(cfg.get("shape")) if sensor else None    # the user's build, from measured depth
@@ -395,7 +395,7 @@ def main():
         t_pose = time.time()
         pose_ms = 0.9 * pose_ms + 0.1 * (t_pose - t0) * 1000
         msg = {"t": t_cap, "seq": seq, "sensor": sensor, "tracked": False, "range": "none", "dist": 0.0,
-               "events": [], "fist_progress": 0.0, "fist_hand": "", "swipe_progress": 0.0, "swipe_hand": "",
+               "events": [], "fist_progress": 0.0, "fist_hand": "", "swipe_progress": 0.0,
                "cam": {**K.as_dict(), "pos": cfg["camera_pose"]["pos_m"],
                        "tilt": cfg["camera_pose"].get("tilt_down_deg", 0.0)},
                "screen": cfg["screen"], "predict": pred_cfg}
@@ -469,7 +469,6 @@ def main():
                        vis=np.round(vis, 3).tolist(),
                        eye=np.round(eye, 4).tolist(),
                        eye_vel=np.round(eye_v, 3).tolist(),
-                       uv=np.round(uv, 1).ravel().tolist(),
                        z_skel=round(z_skel_log, 3), z_da=round(z_da_log or 0.0, 3), scale=round(scale, 3))
             if rng.state == "ok":
                 msg["events"] = gest.update(stamp, P_m, vis, fists, uv)
@@ -477,7 +476,7 @@ def main():
                     msg["events"] = []; gest.reset()
                 msg["fist_progress"] = round(gest.progress, 3)
                 msg["fist_hand"] = gest.fist_side or ""
-                msg["swipe_progress"], msg["swipe_hand"] = round(gest.swipe_progress, 3), gest.swipe_hand
+                msg["swipe_progress"] = round(gest.swipe_progress, 3)
             else:
                 gest.reset()
             last_seen = stamp
@@ -493,7 +492,6 @@ def main():
         dt = time.time() - t0
         fps = 0.9 * fps + 0.1 / max(dt, 1e-3)
         msg["proc_fps"], msg["depth_hz"] = round(fps, 1), round(depth.hz, 1)
-        msg["proc_ms"] = round(dt * 1000, 1)
         # per-stage host times for the latency test (Unreal logs its own stages against these)
         msg["lat"] = {"exposure": round(stamp, 6), "arrive": round(t_arrive, 6), "pose": round(t_pose, 6), "joints": round(time.time(), 6)}
         mask_w = cfg["net"].get("mask_width", 256)

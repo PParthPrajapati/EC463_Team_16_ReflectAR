@@ -82,13 +82,13 @@ else
             sudo xcodebuild -runFirstLaunch
         fi
     fi
-    if ! xcrun -f metal >/dev/null 2>&1; then
+    if ! xcrun metal --version >/dev/null 2>&1; then
         warn "The Metal Toolchain is missing (Xcode 26+ no longer bundles it; Unreal needs it for shaders)"
         if ask "Download it now? (about 800 MB)"; then
             xcodebuild -downloadComponent MetalToolchain
         fi
     fi
-    if xcodebuild -license check >/dev/null 2>&1 && xcrun -f metal >/dev/null 2>&1 \
+    if xcodebuild -license check >/dev/null 2>&1 && xcrun metal --version >/dev/null 2>&1 \
         && [ "$(xcode-select -p)" = /Applications/Xcode.app/Contents/Developer ]; then
         ok "$(xcodebuild -version | head -1) is ready, with the Metal Toolchain"
     else

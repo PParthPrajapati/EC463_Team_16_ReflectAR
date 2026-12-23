@@ -91,7 +91,6 @@ class OpenVinoModel:
 class Backend:
     def __init__(self, cfg):
         """cfg: the "compute" block of calib/config.json."""
-        self.cfg = cfg
         self.kind = cfg.get("backend", "auto")
         self.ort = self.core = None
         if self.kind in ("auto", "onnx"):

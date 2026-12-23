@@ -6,7 +6,7 @@ namespace ReflectAR
 	FBodyRig::FBodyRig()
 	{
 		for (V3& j : J) j = V3::ZeroVector;
-		HipC = ShC = NeckBase = HeadC = V3::ZeroVector;
+		HipC = ShC = HeadC = V3::ZeroVector;
 	}
 
 	void FBodyRig::Update(const V3* Target, const float* InVis, float Dt, bool bSnap)
@@ -22,7 +22,52 @@ namespace ReflectAR
 			for (bool& b : bArmSquare) b = true;
 		}
 		Derive(bSnap);
+		ClearArmsOfTorso();
 		Valid = true;
+	}
+
+	/**
+	 * An arm the camera sees across the body is in front of it, but its tracked depth is often a few
+	 * centimetres short: the elbow or wrist lands inside the chest. Then nothing downstream agrees
+	 * with anything else (the cloth is pushed out of the torso and off the arm it should be on, and
+	 * the arm's stand-in comes through the garment's front), so such a joint is moved along its line
+	 * of sight, where it stays on the person in the image, until the limb clears the body's surface.
+	 */
+	void FBodyRig::ClearArmsOfTorso()
+	{
+		const FRestSkeleton Sk = FRestSkeleton::From(*this);
+		const float u = Unit();
+		const V3 F = Cross(Right, Up);                       // the side the torso's front is on (as in FClothGarment::CollideTorso)
+		auto Inside = [&](const V3& P, float r)
+		{
+			const V3 Rel = P - HipC;
+			const float y = Dot(Rel, Up), t = y / FMath::Max(TorsoLen, 1e-3f);
+			if (t < -0.15f || t > 0.92f) return false;      // below the hips; the shoulders, where the arm joins the body
+			float a, c, dF, dB;
+			Sk.TorsoSection(y, 0.f, a, c, dF, dB);
+			const float x = Dot(Rel, Right);
+			if (FMath::Abs(x) >= a) return false;            // beside the body, not across it
+			Sk.TorsoSection(y, FMath::Abs(x) / a, a, c, dF, dB);
+			const float z = Dot(Rel, F) - c, d = (z > 0.f ? dF : dB) + r;
+			return x * x / (a * a) + z * z / (d * d) < 1.f;
+		};
+		static const int Arm[2][5] =
+		{
+			{ LM::LElbow, LM::LWrist, LM::LPinky, LM::LIndex, LM::LThumb },
+			{ LM::RElbow, LM::RWrist, LM::RPinky, LM::RIndex, LM::RThumb },
+		};
+		for (int s = 0; s < 2; s++)
+			for (int k = 0; k < 2; k++)                      // elbow, then wrist (which takes the hand with it)
+			{
+				const int j = Arm[s][k];
+				if (Vis[j] < 0.5f) continue;                 // not seen: it may well be behind the body
+				const float r = (k == 0 ? 0.043f : 0.036f) * u + 0.012f;   // the limb's own thickness, and the cloth on it
+				const V3 To = Normalized(CamPos - J[j]);
+				float Move = 0.f;
+				while (Move < 0.25f && Inside(J[j] + To * Move, r)) Move += 0.005f;
+				if (Move <= 0.f) continue;
+				for (int i = k; i < (k == 0 ? 1 : 5); i++) J[Arm[s][i]] += To * Move;
+			}
 	}
 
 	// ------------------------------------------------------------------ depth stabilisation
@@ -153,11 +198,8 @@ namespace ReflectAR
 		Measure(UpperR, Seg(LM::RShoulder, LM::RElbow), 0.18f, 0.40f, 0.5f * TorsoNow, bArmSquare[1]);
 		Measure(ForeL, Seg(LM::LElbow, LM::LWrist), 0.16f, 0.36f, 0.45f * TorsoNow, bArmSquare[2]);
 		Measure(ForeR, Seg(LM::RElbow, LM::RWrist), 0.16f, 0.36f, 0.45f * TorsoNow, bArmSquare[3]);
-		ArmLenL = UpperL + ForeL;
-		ArmLenR = UpperR + ForeR;
 		bMeasured = true;
 
-		NeckBase = ShC + (Up * 0.03f - Fwd * 0.01f) * Unit();
 		HeadC = (J[LM::LEar] + J[LM::REar]) * 0.5f;
 	}
 

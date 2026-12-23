@@ -9,7 +9,6 @@
 class FSocket;
 class FRunnableThread;
 class UTexture2D;
-class IImageWrapperModule;
 
 namespace ReflectAR
 {
@@ -38,15 +37,14 @@ namespace ReflectAR
 		float FistProgress = 0;
 		FString FistHand;
 		float SwipeProgress = 0;      // -1..1: a swipe under way, toward the next (+) / previous (-) garment
-		FString SwipeHand;
 		TArray<float> Joints, Vel, Vis, Eye, EyeVel;
 		TArray<float> ShapeGZ, ShapeSh;   // the mould of the torso's front and the shoulder tops (FBodyMould), 0 = not yet
 		TArray<float> ShapeA, ShapeD;   // measured torso half-width / half-depth (m) at FBodyShape::Levels, 0 = not yet
 		FCamInfo Cam;
 		FScreenInfo Screen;
-		bool bHasScreen = false, bHasPredict = false;
+		bool bHasPredict = false;
 		FPredictInfo Predict;
-		float ProcFps = 0, ProcMs = 0, DepthHz = 0, Scale = 0, ZSkel = 0, ZDa = 0;
+		float ProcFps = 0, DepthHz = 0, Scale = 0, ZSkel = 0, ZDa = 0;
 		double Arrival = 0;            // local clock
 	};
 
@@ -57,7 +55,7 @@ namespace ReflectAR
 	 * Perception sends each frame's joints with velocities at the frame's capture time. Predict()
 	 * extrapolates them to when the rendered frame will be on screen, so the overlay lands on the
 	 * user's current pose rather than one from ~80 ms ago, and moves every render frame instead of
-	 * in 30 Hz steps. Messages: 'J' JSON frame, 'I' JPEG, 'R' raw RGB24, 'M' person mask.
+	 * in 30 Hz steps. Messages: 'J' JSON frame, 'R' raw RGB24, 'M' person mask.
 	 */
 	class FTrackingClient : public FRunnable
 	{
@@ -107,7 +105,6 @@ namespace ReflectAR
 		FString Host;
 		int32 Port;
 		FRunnableThread* Thread = nullptr;
-		IImageWrapperModule* ImageWrapper = nullptr;
 		std::atomic<bool> bRunning{ true }, bConnected{ false };
 	public:
 		/** Calibration at the mirror: degrees added to the camera's downward tilt (camera_pose.tilt_down_deg). */
@@ -143,6 +140,8 @@ namespace ReflectAR
 		float Horizon(double Target) const { return FMath::Clamp(float(Target - CaptureTime), -0.1f, Tuning.MaxHorizon); }
 		V3 Extrapolate(const V3& P, const V3& V, float H) const;
 		V3 Eval(const V3& P, const V3& V, const V3& C, double Target, double NowT) const;
-		static void Upload(TStrongObjectPtr<UTexture2D>& Tex, const TArray<uint8>& Px, int32 W, int32 H, bool bColor);
+		/** Sends Px to the texture without copying it: the render thread reads the array itself, which
+		 * lives until that is done. The pixels can still be read (not written) through what is returned. */
+		static TSharedRef<const TArray<uint8>, ESPMode::ThreadSafe> Upload(TStrongObjectPtr<UTexture2D>& Tex, TArray<uint8>&& Px, int32 W, int32 H, bool bColor);
 	};
 }
