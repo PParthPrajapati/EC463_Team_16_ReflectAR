@@ -1,4 +1,5 @@
-"""Builds ReflectAR's materials in /Game/ReflectAR (binary assets, so they are generated, not committed).
+"""Builds ReflectAR's materials in /Game/ReflectAR (the generated .uasset files are committed: rerun this and
+commit them again after changing it).
 
 Runs on the first editor start (init_unreal.py), or by hand: Tools > Execute Python Script, or in
 the Output Log's Python console:  import reflectar_setup; reflectar_setup.build()
