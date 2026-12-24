@@ -55,7 +55,8 @@ def _mean(v):
 class BodyShape:
     def __init__(self, cfg=None):
         c = {"time_constant_s": 10.0, "new_person_s": 3.0, "max_turn": 0.3, "min_samples": 12, "half_span_m": 0.42,
-             "edge_jump_m": 0.10, "crease_m": 0.012, "width_m": [0.09, 0.34], "depth_m": [0.055, 0.26], "arm_radius_m": 0.045}
+             "edge_jump_m": 0.10, "crease_m": 0.012, "width_m": [0.09, 0.34], "depth_m": [0.055, 0.26], "arm_radius_m": 0.045,
+             "across_m": 0.12, "across_t": 0.13}
         c.update(cfg or {})
         self.c = c
         self.reset()
@@ -170,6 +171,20 @@ class BodyShape:
             out.append(hit)
         return out
 
+    def _covered(self, uv, P_c, hip_px, axis, across, f, z_ref):
+        """Heights (/ torso length) at which a forearm or hand is held across the front of the torso.
+        There the line shows the arm, not the body: crossed arms in the first seconds were taken
+        for a torso up to 85 mm narrower than it is."""
+        reach = self.c["across_m"]
+        out = []
+        for i, j in ((L_ELBOW, L_WRIST), (R_ELBOW, R_WRIST)):
+            k = np.linspace(0.0, 1.3, 14)[:, None]        # past the wrist: the hand
+            rel = uv[i] + (uv[j] - uv[i]) * k - hip_px
+            z = P_c[i, 2] + (P_c[j, 2] - P_c[i, 2]) * k[:, 0]
+            m = (z > 0.2) & (z < z_ref) & (np.abs(rel @ across) * z / f < reach)
+            out.append((rel[m] @ axis) / (axis @ axis))
+        return np.concatenate(out)
+
     def _shoulder_tops(self, sample_line, hip_px, axis, across, half_sw_px, torso_m, z_sh):
         """Height (m) of the silhouette above the shoulder-joint line at SH_X, nan where not found."""
         ts = np.linspace(0.8, 1.45, 66)
@@ -198,7 +213,7 @@ class BodyShape:
                 out[j] = float(np.clip(_mean(hs), 0.0, 0.14))
         return out
 
-    def _update_mould(self, sample_line, hip_px, axis, across, s, f, rate, uv, P_c, fx, fy, zrows):
+    def _update_mould(self, sample_line, hip_px, axis, across, s, f, rate, uv, P_c, fx, fy, zrows, covered):
         # the body's own frame, in the camera's: every depth sample becomes a point in it, so that a
         # belly standing well forward of the joints is entered at the height it really is at, not
         # where its pixel would be on the joints' plane (the camera looks down or up at it)
@@ -229,6 +244,10 @@ class BodyShape:
         unit = axis / np.hypot(*axis)
         carried = 0.0                                     # the span of the last row below the armpits, for the rows above
         for k, t in enumerate(GRID_T):
+            if np.any(np.abs(covered - t) < self.c["across_t"]):
+                if self.gan[k] > 0 and t <= GRID_EDGE_T:
+                    carried = self.ga[k]
+                continue                                  # an arm in front of the body here
             if t <= GRID_EDGE_T:
                 centre = hip_px + axis * t
                 z = zrows[k]
@@ -294,8 +313,11 @@ class BodyShape:
         cs = [hip_px + axis * lv for lv in LEVELS + tuple(t for t in GRID_T if t <= GRID_EDGE_T)]
         zs = np.asarray(sample_line(np.concatenate([cc[0] + across[0] * s for cc in cs]),
                                     np.concatenate([cc[1] + across[1] * s for cc in cs])), float).reshape(len(cs), n)
+        covered = self._covered(uv, P_c, hip_px, axis, across, f, z_ref)
         seen = odd = 0
         for k, lv in enumerate(LEVELS):
+            if np.any(np.abs(covered - lv) < c["across_t"]):
+                continue
             centre = hip_px + axis * lv
             z = zs[k]
             a, d = self._level(s / f, z, self._arms(uv, P_c, centre, axis / np.hypot(*axis), across, f))
@@ -316,7 +338,7 @@ class BodyShape:
         if self.odd_s > c["new_person_s"]:
             self.reset()
             return self.message()
-        self._update_mould(sample_line, hip_px, axis, across, s, f, rate, uv, P_c, fx, fy, zs[len(LEVELS):])
+        self._update_mould(sample_line, hip_px, axis, across, s, f, rate, uv, P_c, fx, fy, zs[len(LEVELS):], covered)
         return self.message()
 
     def message(self):

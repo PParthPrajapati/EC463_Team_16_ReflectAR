@@ -11,14 +11,25 @@ class Shape(unittest.TestCase):
     """bodyshape on rendered depth images of synthetic people."""
 
     @staticmethod
-    def stand(shape, build, t, seconds, frames=4):
+    def stand(shape, build, t, seconds, frames=4, crossed=False):
         body, out = synthbody.Body(build), None
+        nearer = {}
+        if crossed:                                       # forearms across the chest, 0.2 m in front of the joints
+            body.JOINTS.update({13: (-0.2, 0.2), 15: (0.1, 0.32), 14: (0.2, 0.2), 16: (-0.1, 0.32)})
+            nearer = {j: 0.2 for j in (13, 14, 15, 16)}
         depths = [body.depth_image(noise=0.003, rng=np.random.default_rng(k)) for k in range(frames)]
+        for img, px in depths if crossed else ():
+            v, u = np.mgrid[:img.shape[0], :img.shape[1]]
+            for a, b in ((13, 15), (14, 16)):
+                p, q = px(*body.JOINTS[a]), px(*body.JOINTS[b])
+                q = p + (q - p) * 1.4                     # and the hand
+                k = np.clip(((u - p[0]) * (q - p)[0] + (v - p[1]) * (q - p)[1]) / ((q - p) @ (q - p)), 0, 1)
+                img[np.hypot(u - p[0] - k * (q - p)[0], v - p[1] - k * (q - p)[1]) < 11] = 1.8 - 0.24
         for i in range(int(seconds * 30)):
             img, px = depths[i % frames]
             uv, P, vis = np.zeros((33, 2)), np.zeros((33, 3)), np.ones(33)
             for j, (x, y) in body.JOINTS.items():
-                uv[j], P[j] = px(x, y), (x, -(y - 0.28), 1.8)
+                uv[j], P[j] = px(x, y), (x, -(y - 0.28), 1.8 - nearer.get(j, 0.0))
 
             def line(us, vs):
                 x, y = np.round(us).astype(int), np.round(vs).astype(int)
@@ -40,6 +51,13 @@ class Shape(unittest.TestCase):
         t, _, _ = self.stand(s, "slender", 0.0, 10)
         _, got, want = self.stand(s, "heavy", t, 10)
         self.assertLess(np.abs(got - want)[got > 0].mean(), 0.01)
+
+    def test_crossed_arms_at_the_start_are_not_the_body(self):
+        s = BodyShape()
+        t, _, _ = self.stand(s, "average", 0.0, 1.5, crossed=True)
+        _, got, want = self.stand(s, "average", t, 5)
+        self.assertLess(np.abs(got - want)[got > 0].max(), 0.02)
+        self.assertLess(np.abs(s.a - synthbody.Body("average").message()["a"]).max(), 0.015)
 
 
 if __name__ == "__main__":
