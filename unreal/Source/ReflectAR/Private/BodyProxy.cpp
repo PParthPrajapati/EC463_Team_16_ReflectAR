@@ -135,7 +135,12 @@ namespace ReflectAR
 		for (int i = 0; i < 4; i++)
 		{
 			const float r = FMath::Min(LegSegs[i].r * u, LegMax);
-			Place(Parts[Legs + i], J[LegSegs[i].a], J[LegSegs[i].b], r, r, B.Fwd);
+			// The tracked depth of a single hip joint is off by several centimetres at times, most of all
+			// from behind, and then the round top of the thigh came through the garment as a disc. The
+			// thighs start on the hip line instead, at the depth the garment itself is hung from.
+			V3 Top = J[LegSegs[i].a];
+			if (i < 2) Top -= B.PFwd * Dot(Top - B.HipC, B.PFwd);
+			Place(Parts[Legs + i], Top, J[LegSegs[i].b], r, r, B.Fwd);
 		}
 
 		for (int s = 0; s < 2; s++)
@@ -209,7 +214,8 @@ namespace ReflectAR
 		// shallow by a camera looking down at the user) they came through its front: on the mirror,
 		// where the stand-ins are black, a hole in the garment.
 		Props(Torso, false, SetBack * u, V3::ZeroVector);
-		for (int i = 0; i < 2; i++) Props(Legs + i, false, SetBack * u, V3::ZeroVector);
+		// (the thighs, as thick as the garment's back is far from the hip joints, further still)
+		for (int i = 0; i < 2; i++) Props(Legs + i, false, 0.07f * u, V3::ZeroVector);
 		// So are the arms inside a sleeve and the shoulder slopes under the yoke, by about their own
 		// thickness. The far side of a sleeve is a sleeve's width behind its near side, so they still
 		// hide it; but the cloth trails a fast arm, and bunches where an arm is pressed to the body,
