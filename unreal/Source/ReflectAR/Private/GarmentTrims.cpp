@@ -30,7 +30,10 @@ namespace ReflectAR
 			const float l0 = ((b.Y - c.Y) * (x - c.X) + (c.X - b.X) * (y - c.Y)) / Det;
 			const float l1 = ((c.Y - a.Y) * (x - c.X) + (a.X - c.X) * (y - c.Y)) / Det;
 			const float l2 = 1.f - l0 - l1;
-			if (l0 < 0.f || l1 < 0.f || l2 < 0.f) continue;
+			// (a hair outside counts: the centre front is a line of edges, and a ray down it can round to
+			// just outside the triangles on both sides)
+			constexpr float Slip = -1e-3f;
+			if (l0 < Slip || l1 < Slip || l2 < Slip) continue;
 			const float z = a.Z * l0 + b.Z * l1 + c.Z * l2;
 			if (z <= BestZ) continue;
 			BestZ = z;
@@ -164,18 +167,21 @@ namespace ReflectAR
 		const float YTop = S.L + (G.Neck == ENeckline::Collar ? 0.075f : 0.03f) * u;
 		const float YBottom = FMath::Lerp(G.Hem * S.L, YTop, 1.f - Clamp01(G.PlacketLen)) + 0.012f * u;
 
-		// ---- chain down the centre front, from the first hit below the top to the first miss
+		// ---- chain down the centre front, from the first hit below the top to where the cloth ends
+		// (3 cm without a hit: a single miss used to end it, and a zipper came out half as long, or not at all)
 		const TArray<int32> Front = FrontTriangles(D);
 		TArray<FHit> Pts;
 		TArray<V3> RestP, RestN;
+		int Missed = 0;
 		for (float y = YTop; y >= YBottom; y -= 0.01f)
 		{
 			FHit Hit; V3 P;
 			if (!RayFront(D, Front, 0.f, y, Hit, P))
 			{
-				if (Pts.Num() > 0) break;
+				if (Pts.Num() > 0 && ++Missed >= 3) break;
 				continue;
 			}
+			Missed = 0;
 			Pts.Add(Hit);
 			RestP.Add(P);
 			RestN.Add(Normalized(D.RestN[Hit.a] * Hit.wa + D.RestN[Hit.b] * Hit.wb + D.RestN[Hit.c] * Hit.wc));
