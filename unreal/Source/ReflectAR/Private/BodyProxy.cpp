@@ -108,7 +108,12 @@ namespace ReflectAR
 		// (an open neckline shows the chest inside it, which nothing else stands in for: there it
 		// still starts at the shoulder joints)
 		const bool bOpenNeck = Garment && Garment->Spec.Neck == ENeckline::VNeck;
-		const V3 NeckA = B.ShC + B.Up * (bOpenNeck ? 0.f : FMath::Max(Rim - 0.035f * u, 0.03f * u)), NeckB = B.HeadC - B.Up * 0.05f * u;
+		const V3 NeckA = B.ShC + B.Up * (bOpenNeck ? 0.f : FMath::Max(Rim - 0.035f * u, 0.03f * u)), HeadB = B.HeadC - B.Up * 0.05f * u;
+		// The head is forward of the shoulders, so led straight to it the neck came out through the front
+		// of the collar and hid it. Its upper end is moved back along its line of sight instead, to the
+		// shoulders' distance: on screen it stays on the user's neck.
+		const V3 Sight = Normalized(HeadB - B.CamPos);
+		const V3 NeckB = HeadB + Sight * FMath::Clamp(Dot(B.ShC - HeadB, Sight), 0.f, 0.15f * u);
 		Place(Parts[Neck], NeckA, NeckB, 0.045f * u, 0.045f * u, B.Fwd);
 		// A neck is wider than that stand-in and rarely straight above the shoulders' centre, and a
 		// collar's opening is wider still: beside the stand-in the inside of the collar's back showed
@@ -200,7 +205,10 @@ namespace ReflectAR
 		const FFrame Hf = FFrame::Look(B.HeadC + B.Up * 0.02f * u, B.Fwd, B.Up);
 		Parts[Head].F = Parts[Core(Head)].F = Hf;
 		Parts[Core(Head)].Scale = HeadSize;
-		Parts[Head].Scale = bMasked ? HeadSize + V3(2.f * Mhd) : V3::ZeroVector;
+		// The shell has room for hair above and beside the head, not below the chin: there the person
+		// mask holds the neck and chest too and trims nothing, so it cut the front out of every collar.
+		Parts[Head].F.o += Hf.y * (0.5f * Mhd);
+		Parts[Head].Scale = bMasked ? HeadSize + V3(2.f * Mhd, Mhd, 2.f * Mhd) : V3::ZeroVector;
 		Props(Head, bMasked, Mhd, Offset(MaskJoints, J, LM::LEar, LM::REar));
 		for (int i = 0; i < Exposed; i++) Props(i, false, 0.f, V3::ZeroVector);
 		for (int i = Cores; i < Total; i++) Props(i, false, 0.f, V3::ZeroVector);
@@ -222,7 +230,7 @@ namespace ReflectAR
 		// and they came through it there: the user's own sleeve in a hole in the garment's.
 		for (int i = 0; i < 4; i++) Props(Covered + i, false, SetBack * u, V3::ZeroVector);
 		for (int s = 0; s < 2; s++) Props(Traps + s, false, 0.03f * u, V3::ZeroVector);
-		Props(NeckShell, bMasked, 0.025f * u, Offset(MaskJoints, J, LM::LShoulder, LM::RShoulder));
+		Props(NeckShell, bMasked, 0.035f * u, Offset(MaskJoints, J, LM::LShoulder, LM::RShoulder));
 		if (Cover.Num() > MaxCover) Cover.SetNum(MaxCover);
 		for (int i = 0; DevHide && i < Total; i++) if (DevHide & (1u << i)) Parts[i].Scale = V3::ZeroVector;
 		Emit();
