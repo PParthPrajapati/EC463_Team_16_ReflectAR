@@ -7,6 +7,8 @@ namespace ReflectAR
 	static constexpr float ArmMargin = 0.03f, HandMargin = 0.035f, HeadMargin = 0.05f;
 	// how much further from the viewer the torso, thighs and sleeved arms are drawn (m, same span)
 	static constexpr float SetBack = 0.04f;
+	// least mask values of a part's own pixels (perception/parts.py: 255 skin, 200 hair and trousers, 165 undecided, 150 the user's shirt)
+	static constexpr float NotClothes = 0.69f, NotClothesNorHair = 0.89f;
 
 	struct FLegSeg { int a, b; float r; };
 	static const FLegSeg LegSegs[4] =
@@ -79,7 +81,7 @@ namespace ReflectAR
 		return MaskJ ? ((J[a] - MaskJ[a]) + (J[b] - MaskJ[b])) * 0.5f : V3::ZeroVector;
 	}
 
-	void FBodyProxy::Update(const FBodyRig& B, bool bOn, float Sleeve, const V3* MaskJoints, const FClothGarment* Garment)
+	void FBodyProxy::Update(const FBodyRig& B, bool bOn, float Sleeve, const V3* MaskJoints, const FClothGarment* Garment, bool bParts)
 	{
 		bVisible = bOn;
 		if (!bOn) return;
@@ -189,9 +191,15 @@ namespace ReflectAR
 			V3 Dir = K - W;
 			const float Dl = Dir.Size();
 			Dir = Dl > 1e-4f ? Dir / Dl : B.Up;
-			const float RHand = FMath::Clamp(V3::Distance(J[Ii], J[Pi]) * 0.6f, 0.03f * u, 0.05f * u), Mh = HandMargin * g;
+			const float RHand = FMath::Clamp(V3::Distance(J[Ii], J[Pi]) * 0.6f, 0.03f * u, 0.05f * u);
+			// (told from the clothes by its colour, a hand needs less room, and more would take in the other, bare arm)
+			const float Mh = (bParts ? 0.4f : 1.f) * HandMargin * g;
 			const V3 H0 = W + Dir * (Sleeve > 0.9f ? RHand + Mh : 0.f);              // long sleeves: clear of the cuff
-			PlaceExposed(Hands + s, H0, K + Dir * 0.07f * u, RHand, 0.6f * RHand, Cross(Dir, B.Right), Mh, bMasked);
+			// Pointed at the camera, a hand is seen end on, where it is as deep as it is wide.
+			const V3 Look = Normalized(W - B.CamPos);
+			const float EndOn = Ramp(0.6f, 0.9f, FMath::Abs(Dot(Dir, Look)));
+			const float RDeep = Lerp(0.6f, 1.f, EndOn) * RHand;
+			PlaceExposed(Hands + s, H0, K + Dir * 0.07f * u, RHand, RDeep, Cross(Dir, B.Right), Mh, bMasked);
 			Props(Hands + s, bMasked, Mh, Offset(MaskJoints, J, Wi, Ii));
 			const V3 T = J[Ti];
 			const V3 Td = (T - W).SizeSquared() > 1e-6f ? Normalized(T - W) : Dir;
@@ -231,6 +239,32 @@ namespace ReflectAR
 		for (int i = 0; i < 4; i++) Props(Covered + i, false, SetBack * u, V3::ZeroVector);
 		for (int s = 0; s < 2; s++) Props(Traps + s, false, 0.03f * u, V3::ZeroVector);
 		Props(NeckShell, bMasked, 0.035f * u, Offset(MaskJoints, J, LM::LShoulder, LM::RShoulder));
+		for (int i = 0; i < Total; i++) Parts[i].Class = Parts[i].PushStart = 0.f;
+		// The mask tells skin from the clothes the user came in: then every part is trimmed to the
+		// pixels it stands for, over the garment too. A hand is drawn finger by finger, with none of
+		// the shirt behind it, and nothing drawn beside the neck or in a cuff is the user's own shirt.
+		if (bMasked && bParts)
+		{
+			const V3 Body = (Offset(MaskJoints, J, LM::LShoulder, LM::RShoulder) + Offset(MaskJoints, J, LM::LHip, LM::RHip)) * 0.5f;
+			for (int i = 0; i < Total; i++)
+			{
+				if (i >= Core(Exposed) && i <= Core(Head)) { Parts[i].Scale = V3::ZeroVector; continue; }   // the shells do it all
+				FPart& P = Parts[i];
+				if (!P.bTrim) { P.bTrim = true; P.Offset = i >= Covered && i < Exposed ? Offset(MaskJoints, J, i < Covered + 2 ? LM::LElbow : LM::RElbow, i < Covered + 2 ? LM::LWrist : LM::RWrist) : Body; }
+				P.Class = i >= Exposed && i < Head ? NotClothesNorHair : NotClothes;
+			}
+			// a face looks out over a collar, never from behind it (a chin held low sank into a stand collar)
+			Parts[Head].Push = -0.05f * u;
+			for (int s = 0; s < 2; s++)
+			{
+				// what the camera sees of a hand has nothing in front of it
+				Parts[Hands + s].Push = Parts[Thumbs + s].Push = -0.03f * u;
+				Parts[Exposed + 2 * s].Push = Parts[Exposed + 2 * s + 1].Push = 0.f;
+				// (but it comes out of its sleeve: with the elbow bent the shell reached back over the cuff
+				// and bit pieces out of its edge)
+				Parts[Exposed + 2 * s].PushStart = 0.06f * u;
+			}
+		}
 		if (Cover.Num() > MaxCover) Cover.SetNum(MaxCover);
 		for (int i = 0; DevHide && i < Total; i++) if (DevHide & (1u << i)) Parts[i].Scale = V3::ZeroVector;
 		Emit();
@@ -245,7 +279,7 @@ namespace ReflectAR
 			const TArray<V3>& Vs = P.bSphere ? SphereV : CapsuleV;
 			const TArray<V3>& Ns = P.bSphere ? SphereN : CapsuleN;
 			const bool bHidden = P.Scale.IsNearlyZero();
-			const V2 A1(P.Offset.X, P.Offset.Y), A2(P.Offset.Z, P.Push), A3(P.bTrim ? 1.f : 0.f, 0.f);
+			const V2 A1(P.Offset.X, P.Offset.Y), A2(P.Offset.Z, P.Push), A3(P.bTrim ? 1.f : 0.f, P.Class);
 			for (int k = 0; k < Vs.Num(); k++)
 			{
 				const int Vi = Base + k;
@@ -258,7 +292,7 @@ namespace ReflectAR
 					Mesh.Nrm[Vi] = Normalized(P.F.Dir(V3(n.X / FMath::Max(P.Scale.X, 1e-5f), n.Y / FMath::Max(P.Scale.Y, 1e-5f), n.Z / FMath::Max(P.Scale.Z, 1e-5f))));
 				}
 				Mesh.Tan[Vi] = V4(P.F.x.X, P.F.x.Y, P.F.x.Z, 1.f);
-				UV1[Vi] = A1; UV2[Vi] = A2; UV3[Vi] = A3;
+				UV1[Vi] = A1; UV2[Vi] = V2(A2.X, A2.Y + (Vs[k].Y < 0.f ? P.PushStart : 0.f)); UV3[Vi] = A3;
 			}
 			Base += Vs.Num();
 		}

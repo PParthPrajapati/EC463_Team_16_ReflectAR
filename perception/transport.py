@@ -7,7 +7,8 @@ Wire format (TCP, Python is the server, the renderer connects):
                    uint16 height + RGB24 pixels (rows bottom first, ready for a texture upload). Raw over localhost costs far
                    less CPU than a JPEG encode here plus a decode in the renderer;
              'M' = float64 capture time + uint16 width + uint16 height + person mask
-                   (uint8, rows top first, 255 = person) used to trim the occlusion proxy
+                   (uint8, rows top first, 255 = person; in frames with "parts", above 127 = person:
+                   255 skin, 200 hair and trousers, 165 undecided, 150 the shirt they came in; see parts.py)
 """
 import json, socket, struct, threading, time
 import cv2

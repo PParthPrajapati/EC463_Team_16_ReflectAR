@@ -32,6 +32,7 @@ from geometry import Intrinsics, skeleton_distance, CameraToMirror
 from gestures import Gestures, SIDES
 from arms import ArmLengths
 from bodyshape import BodyShape
+from parts import Parts
 from transport import Streamer
 from webcam import Camera
 import realsense
@@ -229,6 +230,7 @@ class Tracker:
             self.f_joints.reset()
             self.f_eye.reset()
             self.distance.reset()
+            self.parts.reset()
             self.arms.reset()
 
 
@@ -337,7 +339,12 @@ def main():
         # per-stage host times for the latency test (Unreal logs its own stages against these)
         msg["lat"] = {"exposure": round(stamp, 6), "arrive": round(t_arrive, 6), "pose": round(t_pose, 6),
                       "joints": round(time.time(), 6)}
-        mask = (t_cap, frame_mask(res, W, H, mask_w)) if msg["tracked"] and mask_w else None
+        mask = None
+        if msg["tracked"] and mask_w:
+            m = frame_mask(res, W, H, mask_w)
+            labelled = tracker.parts(stamp, frame, m, res["uv"], res["vis"])
+            msg["parts"] = labelled is not None      # whether the mask says which pixels are skin and which clothes
+            mask = (t_cap, m if labelled is None else labelled)
         net.push(msg, None if args.no_image else (t_cap, frame), mask)
 
         if msg["events"]:

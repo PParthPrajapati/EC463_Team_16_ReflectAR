@@ -623,7 +623,8 @@ void AReflectARMirror::Tick(float Dt)
 
 	// ---- person mask: trims the occluders, and measures the user's build a few times a second
 	const bool bMaskFresh = bTracked && Tracking->Mask() && NowT - Tracking->MaskCaptureTime < 0.3;
-	const bool bMaskOn = bTrimToMask && bMaskFresh;
+	// (when everything stops coming the picture stands still too, and the mask that went with it still fits)
+	const bool bMaskOn = bTrimToMask && Tracking->Mask() && F.IsValid() && (bTracked || !bFresh) && FMath::Min(NowT, Tracking->LastFrameTime) - Tracking->MaskCaptureTime < 0.3;
 	// the depth camera's own measurement of the build wins over the mask's silhouette
 	const bool bShapeMeasured = bTracked && F->Range == TEXT("ok") && Shape.Apply(F->ShapeA, F->ShapeD, Rig, Dt);
 	if (bShapeMeasured) Shape.ApplyMould(F->ShapeGZ, F->ShapeSh, Rig, Dt);
@@ -663,7 +664,7 @@ FString AReflectARMirror::LatencyLine() const
 void AReflectARMirror::UpdateProxy(bool bOn, bool bMaskOn)
 {
 	const FGarmentSpec& Sp = GarmentCatalog()[Current];
-	Proxy.Update(Rig, bOn, Sp.bTank ? 0.f : Sp.Sleeve, bMaskOn ? MaskJoints : nullptr, Garments[Current].Sim.Get());
+	Proxy.Update(Rig, bOn, Sp.bTank ? 0.f : Sp.Sleeve, bMaskOn ? MaskJoints : nullptr, Garments[Current].Sim.Get(), Tracking->Latest.IsValid() && Tracking->Latest->bParts);
 	ProxyMesh->SetVisibility(Proxy.bVisible);
 	if (!Proxy.bVisible) return;
 	TArray<FVector>& V = GUpload.V; TArray<FVector>& N = GUpload.N; TArray<FProcMeshTangent>& T = GUpload.T;

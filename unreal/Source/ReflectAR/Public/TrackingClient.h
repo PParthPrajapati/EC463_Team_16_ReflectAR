@@ -31,6 +31,7 @@ namespace ReflectAR
 		int32 Seq = 0;
 		bool bTracked = false;
 		TArray<float> Arms;                        // the user's upper arm and forearm (m), once known
+		bool bParts = false;                       // the person mask says which pixels are skin and which clothes
 		bool bSensorDepth = false;                 // joint depths are measured by a depth camera, not estimated
 		FString Range = TEXT("none");
 		float Dist = 0;

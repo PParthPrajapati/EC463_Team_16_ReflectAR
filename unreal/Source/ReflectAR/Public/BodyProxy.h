@@ -20,7 +20,7 @@ namespace ReflectAR
 	 * behind it, so the material also drops shell fragments over the garment's outline (Cover).
 	 *
 	 * Per-vertex data for the material: UV1 = (motion since the mask, x y), UV2 = (motion z, depth
-	 * push m), UV3 = (trim to mask 0/1, 0).
+	 * push m), UV3 = (trim to mask 0/1, least mask value drawn or 0).
 	 */
 	class FBodyProxy
 	{
@@ -39,8 +39,9 @@ namespace ReflectAR
 		 * @param Sleeve      fraction of the arm the current garment covers
 		 * @param MaskJoints  the pose when the person mask was captured, or null without a mask
 		 * @param Garment     the garment worn, whose outline the oversized shells stay off
+		 * @param bParts      the mask tells skin from clothes: each part then shows only what it stands for
 		 */
-		void Update(const FBodyRig& B, bool bOn, float Sleeve, const V3* MaskJoints, const FClothGarment* Garment);
+		void Update(const FBodyRig& B, bool bOn, float Sleeve, const V3* MaskJoints, const FClothGarment* Garment, bool bParts = false);
 
 	private:
 		struct FPart
@@ -49,7 +50,8 @@ namespace ReflectAR
 			FFrame F;                             // position + orientation
 			V3 Scale = V3::ZeroVector;            // zero = hidden
 			bool bTrim = false;
-			float Push = 0;
+			float Push = 0, Class = 0;            // Class: the least mask value drawn (0 = any of the person)
+			float PushStart = 0;                  // m further at its first end, none at its second
 			V3 Offset = V3::ZeroVector;
 		};
 		enum

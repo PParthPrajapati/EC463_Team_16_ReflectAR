@@ -12,7 +12,7 @@ Parameter names must match Source/ReflectAR (ReflectARMirror.cpp):
   M_Fabric(Fade)   BaseColorMap, NormalMap, MaskMap, Tile, FoldMap, FoldTile, Fold, Tint, Metallic, Sheen, Cloth
                    (+ Alpha); vertex colour R = creases (1 = open), G = distance from an edge of the cloth
   M_Trim(Fade)     Tint, Metallic, Roughness (+ Alpha)
-  M_Proxy          MaskTex, FeedTex; per vertex UV1 = mask-motion xy, UV2 = (motion z, push m), UV3.x = trim
+  M_Proxy          MaskTex, FeedTex; per vertex UV1 = mask-motion xy, UV2 = (motion z, push m), UV3.x = trim, y = least mask value shown (0: any of the person)
   M_Feed           FeedTex, Dim
 """
 import unreal
@@ -234,7 +234,9 @@ BODY = "float3 p = float3(dot(W0.xyz, WorldPos) + W0.w, dot(W1.xyz, WorldPos) + 
 
 PROXY_MASK_CODE = BODY + """
 if (Trim.x < 0.5) return 1;
-// over the garment the mask can't tell a hand from the torso behind it: keep the shell off the
+if (Trim.y <= 0)
+{
+// over the garment a plain person mask can't tell a hand from the torso behind it: keep the shell off the
 // garment's outline on screen (a fitted core hides the cloth there)
 float4 CA[12] = { CA0, CA1, CA2, CA3, CA4, CA5, CA6, CA7, CA8, CA9, CA10, CA11 };
 float4 CB[12] = { CB0, CB1, CB2, CB3, CB4, CB5, CB6, CB7, CB8, CB9, CB10, CB11 };
@@ -250,12 +252,24 @@ for (int k = 0; k < 12; k++)
     float t = dot(w, d), r = CA[k].w;
     if (dot(w, w) - t * t < r * r) return 0;
 }
+}
 // the person mask, where this part was when the mask was captured
 float3 b = p - float3(Off1.x, Off1.y, Off2.x);
 float3 q = float3(dot(M0.xyz, b) + M0.w, dot(M1.xyz, b) + M1.w, dot(M2.xyz, b) + M2.w);
 float2 uv = q.xy / max(q.z, 1e-4);
 if (q.z <= 0 || any(uv <= 0) || any(uv >= 1)) return 0;
-return Texture2DSampleLevel(MaskTex, MaskTexSampler, uv, 0).r - Flags.y + 0.5;
+if (Trim.y <= 0) return Texture2DSampleLevel(MaskTex, MaskTexSampler, uv, 0).r - Flags.y + 0.5;
+// a mask of labels: how much of the pixels around are this part's, with a cubic B-spline's weights. A mask
+// pixel is three on the screen, and between labels there is nothing to interpolate: its edge was a staircase
+float W, H;
+MaskTex.GetDimensions(W, H);
+float2 at = uv * float2(W, H) - 0.5, i0 = floor(at), f = at - i0;
+float2 w[4] = { (1 - f) * (1 - f) * (1 - f) / 6, (4 - 6 * f * f + 3 * f * f * f) / 6, (1 + 3 * f + 3 * f * f - 3 * f * f * f) / 6, f * f * f / 6 };
+float own = 0;
+for (int j = 0; j < 4; j++)
+    for (int i = 0; i < 4; i++)
+        own += w[i].x * w[j].y * step(Trim.y, Texture2DSampleLevel(MaskTex, MaskTexSampler, (i0 + float2(i, j) - 0.5) / float2(W, H), 0).r);
+return own;
 """
 
 PROXY_COLOR_CODE = BODY + """

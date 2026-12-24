@@ -140,6 +140,6 @@
     "mirror_port": 5567,
     "image_width": 960,
     "_mask_note": "person-mask width sent to the renderer for occlusion (0 = off)",
-    "mask_width": 256
+    "mask_width": 480
   }
 }
