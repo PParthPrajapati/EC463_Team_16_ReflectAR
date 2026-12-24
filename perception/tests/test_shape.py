@@ -59,6 +59,16 @@ class Shape(unittest.TestCase):
         self.assertLess(np.abs(got - want)[got > 0].max(), 0.02)
         self.assertLess(np.abs(s.a - synthbody.Body("average").message()["a"]).max(), 0.015)
 
+    def test_one_wrong_level_does_not_stay_wrong(self):
+        s = BodyShape()
+        t, _, _ = self.stand(s, "average", 0.0, 1.5)
+        s.a[5] *= 0.7
+        s.ga[3] *= 0.7
+        s.gz[8] += 0.06
+        _, got, want = self.stand(s, "average", t, 8)
+        self.assertLess(np.abs(got - want)[got > 0].max(), 0.02)
+        self.assertLess(np.abs(s.a - synthbody.Body("average").message()["a"]).max(), 0.015)
+
 
 if __name__ == "__main__":
     unittest.main()

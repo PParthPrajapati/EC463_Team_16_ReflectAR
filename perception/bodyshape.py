@@ -54,7 +54,7 @@ def _mean(v):
 
 class BodyShape:
     def __init__(self, cfg=None):
-        c = {"time_constant_s": 10.0, "new_person_s": 3.0, "max_turn": 0.3, "min_samples": 12, "half_span_m": 0.42,
+        c = {"time_constant_s": 10.0, "new_person_s": 3.0, "stuck_s": 1.5, "max_turn": 0.3, "min_samples": 12, "half_span_m": 0.42,
              "edge_jump_m": 0.10, "crease_m": 0.012, "width_m": [0.09, 0.34], "depth_m": [0.055, 0.26], "arm_radius_m": 0.045,
              "across_m": 0.12, "across_t": 0.13}
         c.update(cfg or {})
@@ -70,12 +70,22 @@ class BodyShape:
         self.gz, self.gn = np.zeros((R, C)), np.zeros((R, C), int)    # forward offsets (m)
         self.sh, self.shn = np.zeros(len(SH_X)), np.zeros(len(SH_X), int)
         self.last_t = None
+        self.a_odd, self.ga_odd, self.gz_odd = np.zeros(n), np.zeros(R), np.zeros((R, C))   # s, see _stuck
         self.odd_s = 0.0                                  # how long most levels have disagreed with the build so far
 
     @staticmethod
     def _rate(rate, n):
         """Weight of a value's next sample after n of them: their mean until the slow average takes over."""
         return max(rate, 1.0 / (n + 1))
+
+    def _stuck(self, odd_s, at, dt, odd):
+        """True when the value at index at has turned readings away for stuck_s more than it has taken
+        them: then it is the value that is wrong (first seen with an arm in the way), not the readings."""
+        odd_s[at] = max(odd_s[at] + (dt if odd else -dt), 0.0)
+        if odd_s[at] <= self.c["stuck_s"]:
+            return False
+        odd_s[at] = 0.0
+        return True
 
     # ------------------------------------------------------------------ one line
     def _edge(self, x, z, z0, sign):
@@ -213,7 +223,7 @@ class BodyShape:
                 out[j] = float(np.clip(_mean(hs), 0.0, 0.14))
         return out
 
-    def _update_mould(self, sample_line, hip_px, axis, across, s, f, rate, uv, P_c, fx, fy, zrows, covered):
+    def _update_mould(self, sample_line, hip_px, axis, across, s, f, rate, uv, P_c, fx, fy, zrows, covered, dt):
         # the body's own frame, in the camera's: every depth sample becomes a point in it, so that a
         # belly standing well forward of the joints is entered at the height it really is at, not
         # where its pixel would be on the joints' plane (the camera looks down or up at it)
@@ -253,7 +263,10 @@ class BodyShape:
                 z = zrows[k]
                 x, z0 = self._metres(s / f, z)
                 a = self._width(x, z, z0, self._arms(uv, P_c, centre, unit, across, f)) if x is not None else None
-                if a is not None and not (self.gan[k] > 15 and abs(a - self.ga[k]) > 0.25 * self.ga[k]):
+                off = a is not None and self.gan[k] > 15 and abs(a - self.ga[k]) > 0.25 * self.ga[k]
+                if a is not None and self._stuck(self.ga_odd, k, dt, off):
+                    self.ga[k], self.gan[k], off = a, self.c["min_samples"], False
+                if a is not None and not off:
                     self.ga[k] += self._rate(rate, self.gan[k]) * (a - self.ga[k])
                     self.gan[k] += 1
                 if self.gan[k] > 0:
@@ -272,7 +285,10 @@ class BodyShape:
                 if len(sides) != (1 if sc == 0 else 2):
                     continue
                 v = _mean(sides)
-                if self.gn[k, j] > 15 and abs(v - self.gz[k, j]) > 0.04:
+                off = self.gn[k, j] > 15 and abs(v - self.gz[k, j]) > 0.04
+                if self._stuck(self.gz_odd, (k, j), dt, off):
+                    self.gz[k, j], self.gn[k, j] = v, self.c["min_samples"]
+                elif off:
                     continue                              # a hand, a bag, a phone held in front
                 self.gz[k, j] += self._rate(rate, self.gn[k, j]) * (v - self.gz[k, j])
                 self.gn[k, j] += 1
@@ -324,8 +340,11 @@ class BodyShape:
             if a is None:
                 continue
             seen += 1
-            if self.n[k] > 15 and abs(a - self.a[k]) > 0.25 * self.a[k]:
-                odd += 1
+            off = self.n[k] > 15 and abs(a - self.a[k]) > 0.25 * self.a[k]
+            odd += off
+            if self._stuck(self.a_odd, k, dt, off):
+                self.a[k], self.n[k], self.dn[k] = a, c["min_samples"], min(self.dn[k], c["min_samples"])
+            elif off:
                 continue                                  # a bag, an elbow out, someone walking past
             self.a[k] += self._rate(rate, self.n[k]) * (a - self.a[k])
             if d is not None:
@@ -338,7 +357,7 @@ class BodyShape:
         if self.odd_s > c["new_person_s"]:
             self.reset()
             return self.message()
-        self._update_mould(sample_line, hip_px, axis, across, s, f, rate, uv, P_c, fx, fy, zs[len(LEVELS):], covered)
+        self._update_mould(sample_line, hip_px, axis, across, s, f, rate, uv, P_c, fx, fy, zs[len(LEVELS):], covered, dt)
         return self.message()
 
     def message(self):
