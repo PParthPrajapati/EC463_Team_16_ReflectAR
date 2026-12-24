@@ -91,6 +91,7 @@ namespace ReflectAR
 		FFrame RestFrames[6];
 		FAffine SkinM[6];
 		V3 BoneAxis[6];                                           // each bone's direction now (the arms': along the arm)
+		float SimDt = 1.f / 60.f, LastH = 0.f;                    // s: the frame time the solver runs at, and its last substep
 		TArray<float> ArmW;                                       // per vertex: how much of it is sleeve
 		TArray<uint8> ArmBone;                                    // and the arm bone it mostly follows
 		static constexpr float MaxSlide = 0.03f;                  // how far a sleeve may slide along the arm (m, at unit size)

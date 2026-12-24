@@ -455,12 +455,20 @@ namespace ReflectAR
 		}
 
 		Dt = FMath::Min(Dt, 1.f / 30.f);
+		// Frame times vary by a millisecond or two and now and then double. How much weight and
+		// stretch a substep sees goes with its square, so the cloth would bob with them: the step
+		// length follows the frame time slowly instead (0.5 s), and running a little ahead or behind
+		// the clock for a moment doesn't show.
+		SimDt = bFresh || bResume ? Dt : SimDt + (Dt - SimDt) * (1.f - FMath::Exp(-Dt / 0.5f));
 		// a garment put on for the first time drops into place: settle it a little before it is shown
 		const int Steps = bFresh ? Substeps * (bAuthored ? 3 : 10) : Substeps;   // an authored mesh starts out draped
-		const float h = bFresh ? 1.f / 480.f : Dt / Substeps, h2 = h * h;
+		const float h = bFresh ? 1.f / 480.f : SimDt / Substeps, h2 = h * h;
 		const V3 G = Fall * 9.81f * Spec.Density * h2;
 		const float Keep = 1.f - Clamp01((bFresh ? 4.f : 1.f) * Spec.Damping * h * 60.f);
 		const float AS = Spec.Stretch / h2, AC = Spec.Compress / h2, AB = Spec.Bend / h2;
+		// X - Prev is a distance over the last substep's length: as a velocity for this one's
+		if (LastH > 0.f && LastH != h) for (int i = 0; i < N; i++) Prev[i] = X[i] - (X[i] - Prev[i]) * (h / LastH);
+		LastH = h;
 		const int NC = Colliders.Num();
 		ColCenter.SetNum(NC); ColBound.SetNum(NC);
 		for (int c = 0; c < NC; c++)
