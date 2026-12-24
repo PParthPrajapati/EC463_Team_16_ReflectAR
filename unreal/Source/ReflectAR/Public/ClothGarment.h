@@ -92,6 +92,7 @@ namespace ReflectAR
 		TArray<FCapsuleB> Colliders;
 		TArray<V3> ColCenter;
 		TArray<float> ColBound;
+		V3 BoneOrigin[6];                                         // where each bone starts now (the arms': shoulder, elbow)
 		static constexpr int TorsoRows = 48, FirstLimb = 5;       // Colliders[0..4]: torso levels, for Outline() only
 		static constexpr float Thick = 0.004f, Friction = 0.3f;
 		static constexpr float MaxSag = 0.012f;                   // how far the cloth may hang below its cut (m)

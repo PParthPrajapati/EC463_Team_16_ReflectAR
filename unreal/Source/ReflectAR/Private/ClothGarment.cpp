@@ -294,7 +294,7 @@ namespace ReflectAR
 			Swung(UpL, J[LM::LElbow], J[LM::LWrist] - J[LM::LElbow], UpL.z),
 			Swung(UpR, J[LM::RElbow], J[LM::RWrist] - J[LM::RElbow], UpR.z),
 		};
-		for (int b = 0; b < 6; b++) { SkinM[b] = FAffine::Between(RestFrames[b], Cur[b]); BoneAxis[b] = Cur[b].y; }
+		for (int b = 0; b < 6; b++) { SkinM[b] = FAffine::Between(RestFrames[b], Cur[b]); BoneAxis[b] = Cur[b].y; BoneOrigin[b] = Cur[b].o; }
 		const TArray<FBoneWeights>& W = Data->Weights; const TArray<V3>& R = Data->Rest;
 		for (int i = 0; i < R.Num(); i++)
 		{
@@ -506,7 +506,22 @@ namespace ReflectAR
 					if (FMath::Abs(Al) > Lim) Off -= Ax * (Al - FMath::Clamp(Al, -Lim, Lim));
 				}
 				if (Off.SizeSquared() > M * M) Off = Normalized(Off) * M;
-				X[i] = T + Off;
+				P = T + Off;
+				// A sleeve goes round the arm: no part of it may cross to the other side of the arm from
+				// where it is cut to be. An arm swung fast, or turned towards the camera, went through
+				// the sleeve's wall, and then the collisions held the sleeve beside the arm for good.
+				if (ArmW[i] > 0.9f)
+				{
+					const int b = ArmBone[i];
+					const V3 Rt = ProjectOnPlane(T - BoneOrigin[b], BoneAxis[b]);
+					const float Rl = Rt.Size();
+					if (Rl > 0.03f)                              // (at the crook of the elbow a side means nothing)
+					{
+						const float Side = Dot(P - BoneOrigin[b], Rt) / Rl;
+						if (Side < 0.f) { const V3 Back = Rt * (-Side / Rl); P += Back; Prev[i] += Back; }
+					}
+				}
+				X[i] = P;
 			}
 		}
 		UpdateRenderMesh();
