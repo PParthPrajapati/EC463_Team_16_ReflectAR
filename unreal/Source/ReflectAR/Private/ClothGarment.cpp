@@ -37,8 +37,18 @@ namespace ReflectAR
 		if (D(Body.ShoulderW, Built.sw) > 0.25f || D(Body.TorsoLen, Built.L) > 0.25f
 			|| D(Body.UpperL, Built.upperL) > 0.3f || D(Body.UpperR, Built.upperR) > 0.3f
 			|| D(Body.ForeL, Built.foreL) > 0.3f || D(Body.ForeR, Built.foreR) > 0.3f) return true;
+		// Widths in metres, as the cut uses them. Not the profiles themselves: those are measured widths
+		// over a body model scaled by joint lengths, and move whenever an arm goes up. The depth profile
+		// only shapes the torso while there is no mould of it.
+		const float U = Body.Unit();
 		for (int i = 0; i < 6; i++)
-			if (FMath::Abs(Body.Profile[i] - Built.Profile[i]) > 0.08f || FMath::Abs(Body.DepthProfile[i] - Built.DepthProfile[i]) > 0.1f) return true;
+		{
+			float a0, d0, a1, d1;
+			FRestSkeleton::BodyModel(FBodyShape::Levels[i], Body.HipW, Body.ShoulderW, U, a0, d0);
+			FRestSkeleton::BodyModel(FBodyShape::Levels[i], Built.hipW, Built.sw, Built.u, a1, d1);
+			if (FMath::Abs(a0 * Body.Profile[i] - a1 * Built.Profile[i]) > 0.015f) return true;
+			if (!Body.Mould.bValid && FMath::Abs(Body.DepthProfile[i] - Built.DepthProfile[i]) > 0.1f) return true;
+		}
 		// the mould of the torso's front and the shoulders' slope: by more than a centimetre or so
 		const FBodyMould& M = Body.Mould; const FBodyMould& W = Built.Mould;
 		if (M.bValid != W.bValid || M.bShoulders != W.bShoulders) return true;
@@ -194,14 +204,21 @@ namespace ReflectAR
 		TSharedPtr<FBuilt> R = Pending.Get();
 		Pending.Reset();
 		if (!R.IsValid() || !R->Data.IsValid() || R->Data->Rest.Num() == 0) return;
+		// The same authored mesh cut to a slightly different build: vertex i is still vertex i, so the
+		// cloth goes on from where it hangs and is eased to the new cut (Step), not dropped into place anew.
+		const bool bSame = bHasMesh && bSimInit && bAuthored && R->bAuthored && R->Data->Rest.Num() == X.Num()
+			&& R->EA.Num() == EA.Num() && R->BA.Num() == BA.Num() && Now - LastStep < 0.25;
+		const float SwOld = Built.sw;
 		Built = R->Skel; Data = R->Data; bAuthored = R->bAuthored;
 		MaxDist = MoveTemp(R->MaxDist); SkinK = MoveTemp(R->SkinK);
 		EA = MoveTemp(R->EA); EB = MoveTemp(R->EB); BA = MoveTemp(R->BA); BB = MoveTemp(R->BB);
-		ERest = MoveTemp(R->ERest); BRest = MoveTemp(R->BRest);
+		ERestTo = MoveTemp(R->ERest); BRestTo = MoveTemp(R->BRest);
+		if (bSame) { ERestFrom = ERest; BRestFrom = BRest; } else { ERest = ERestTo; BRest = BRestTo; }
 		EdgeDist = MoveTemp(R->EdgeDist); InvDeg = MoveTemp(R->InvDeg); MeanEdge = R->MeanEdge;
 		const int N = Data->Rest.Num();
 		X.SetNum(N); Prev.SetNum(N); Target.SetNum(N); LastTarget.SetNum(N); SimN.SetNum(N);
-		Lap.SetNum(N); Ao.Init(1.f, N);
+		Lap.SetNum(N);
+		if (!bSame) Ao.Init(1.f, N);
 		// how much of each vertex is sleeve, and on which part of which arm
 		ArmW.Init(0.f, N); ArmBone.Init(2, N);
 		for (int i = 0; i < N; i++)
@@ -231,24 +248,29 @@ namespace ReflectAR
 		RibSection.UV = Data->RibUV;
 		RibSection.Tris = Data->RibTris;
 		RestFramesOf(Built, RestFrames);
+		FTorsoRows Worn = Torso;
+		for (float& a : Worn.A) a *= Built.sw / SwOld;            // (Step scales the rows by the shoulders' width over the cut's)
 		// the body's cross-section vs height (rest units), closing in a dome under the shoulder line
 		float MinY = Spec.Hem * Built.L;
 		for (const V3& p : Data->Rest) MinY = FMath::Min(MinY, p.Y);
-		TorsoT0 = MinY / Built.L - 0.2f; TorsoT1 = 1.06f;
+		Torso.T0 = MinY / Built.L - 0.2f; Torso.T1 = 1.06f;
 		for (int k = 0; k < TorsoRows; k++)
 		{
-			const float t = FMath::Lerp(TorsoT0, TorsoT1, k / float(TorsoRows - 1));
+			const float t = FMath::Lerp(Torso.T0, Torso.T1, k / float(TorsoRows - 1));
 			// (starting well below it: the garment's own shoulders round off there, and are sewn on)
-			const float Cap = Clamp01((t - 0.66f) / (TorsoT1 - 0.1f - 0.66f)), Dome = FMath::Sqrt(FMath::Max(1.f - Cap * Cap, 0.f));
+			const float Cap = Clamp01((t - 0.66f) / (Torso.T1 - 0.1f - 0.66f)), Dome = FMath::Sqrt(FMath::Max(1.f - Cap * Cap, 0.f));
 			for (int c = 0; c < FBodyMould::Cols; c++)
 			{
-				Built.TorsoSection(t * Built.L, c * FBodyMould::ColStep, TorsoA[k], TorsoC[k], TorsoF[k][c], TorsoB[k]);
-				TorsoF[k][c] *= Dome;
+				Built.TorsoSection(t * Built.L, c * FBodyMould::ColStep, Torso.A[k], Torso.C[k], Torso.F[k][c], Torso.B[k]);
+				Torso.F[k][c] *= Dome;
 			}
-			TorsoA[k] *= FMath::Lerp(1.f, Dome, 0.5f); TorsoB[k] *= Dome; TorsoC[k] *= Dome;
+			Torso.A[k] *= FMath::Lerp(1.f, Dome, 0.5f); Torso.B[k] *= Dome; Torso.C[k] *= Dome;
 		}
+		TorsoFrom = Worn; TorsoTo = Torso;
 		bHasMesh = true;
-		bSimInit = false;
+		bSimInit = bSame;
+		if (bSame) RefitAge = 0.f; else RefitAge = RefitTime;
+		Carry.Reset();
 		bTopologyChanged = true;
 		LastApplied = Now;
 		if (RebuildCount == 0) FirstApplied = Now;
@@ -346,18 +368,18 @@ namespace ReflectAR
 	{
 		const V3 Rel = P - Body.HipC;
 		const float y = Dot(Rel, Body.Up);
-		float f = (y / Body.TorsoLen - TorsoT0) / (TorsoT1 - TorsoT0) * (TorsoRows - 1);
+		float f = (y / Body.TorsoLen - Torso.T0) / (Torso.T1 - Torso.T0) * (TorsoRows - 1);
 		if (f < 0.f || f >= TorsoRows - 1) return false;
 		const int k = int(f); f -= k;
-		const float a = FMath::Lerp(TorsoA[k], TorsoA[k + 1], f) * TorsoScale + Thick;
+		const float a = FMath::Lerp(Torso.A[k], Torso.A[k + 1], f) * TorsoScale + Thick;
 		const V3 R = LerpU(TorsoR[k], TorsoR[k + 1], f), F = Cross(R, Body.Up);
-		const float x = Dot(Rel, R), z = Dot(Rel, F) - FMath::Lerp(TorsoC[k], TorsoC[k + 1], f);
+		const float x = Dot(Rel, R), z = Dot(Rel, F) - FMath::Lerp(Torso.C[k], Torso.C[k + 1], f);
 		// behind the section's centre the generic back; in front of it the measured surface there
-		float d = FMath::Lerp(TorsoB[k], TorsoB[k + 1], f);
+		float d = FMath::Lerp(Torso.B[k], Torso.B[k + 1], f);
 		if (z > 0.f)
 		{
 			const float fc = FMath::Abs(x) / (a * FBodyMould::ColStep);
-			d = FMath::Lerp(FBodyMould::AcrossAt(TorsoF[k], fc), FBodyMould::AcrossAt(TorsoF[k + 1], fc), f);
+			d = FMath::Lerp(FBodyMould::AcrossAt(Torso.F[k], fc), FBodyMould::AcrossAt(Torso.F[k + 1], fc), f);
 		}
 		d += Thick;
 		if (d < 0.012f) return false;
@@ -374,6 +396,32 @@ namespace ReflectAR
 		return true;
 	}
 
+	/**
+	 * After a refit, the targets start where the old cut had them and move over to the new one in
+	 * RefitTime: the difference is kept in the body's axes, so it turns with the user meanwhile.
+	 */
+	void FClothGarment::EaseRefit(float Dt)
+	{
+		if (RefitAge >= RefitTime) return;
+		const int N = Target.Num();
+		const V3 R = Body.Right, U = Body.Up, F = Body.Fwd;
+		if (Carry.Num() != N)
+		{
+			Carry.SetNumUninitialized(N, EAllowShrinking::No);
+			for (int i = 0; i < N; i++)
+			{
+				const V3 D = LastTarget[i] - Target[i];
+				Carry[i] = V3(Dot(D, R), Dot(D, U), Dot(D, F));
+			}
+		}
+		else RefitAge += Dt;
+		const float K = 1.f - Ramp(0.f, RefitTime, RefitAge);
+		for (int i = 0; i < N; i++) Target[i] += (R * Carry[i].X + U * Carry[i].Y + F * Carry[i].Z) * K;
+		Torso = FTorsoRows::Blend(TorsoTo, TorsoFrom, K);         // what it lies on moves over with it,
+		for (int k = 0; k < ERest.Num(); k++) ERest[k] = FMath::Lerp(ERestTo[k], ERestFrom[k], K);     // and its size
+		for (int k = 0; k < BRest.Num(); k++) BRest[k] = FMath::Lerp(BRestTo[k], BRestFrom[k], K);
+	}
+
 	void FClothGarment::Step(float Dt, double Now)
 	{
 		if (!Body.Valid) return;
@@ -382,6 +430,7 @@ namespace ReflectAR
 		if (!bHasMesh) return;
 		const double T0 = FPlatformTime::Seconds();
 		SkinTargets();
+		EaseRefit(Dt);
 		BuildColliders();
 		const int N = X.Num();
 		const bool bFresh = !bSimInit;
@@ -401,7 +450,7 @@ namespace ReflectAR
 		TorsoScale = Body.ShoulderW / Built.sw;
 		for (int k = 0; k < TorsoRows; k++)
 		{
-			const float t = FMath::Lerp(TorsoT0, TorsoT1, k / float(TorsoRows - 1));
+			const float t = FMath::Lerp(Torso.T0, Torso.T1, k / float(TorsoRows - 1));
 			TorsoR[k] = SlerpDir(Body.PRight, Body.Right, SmoothStep(0.f, 1.f, (t - 0.1f) / 0.7f));
 		}
 

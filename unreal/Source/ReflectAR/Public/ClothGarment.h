@@ -66,6 +66,7 @@ namespace ReflectAR
 		void ApplyPending(double Now);
 		bool Drifted() const;
 		void SkinTargets();
+		void EaseRefit(float Dt);
 		void BuildColliders();
 		bool CollideTorso(V3& P, V3& OutN) const;
 		void UpdateRenderMesh();
@@ -80,6 +81,10 @@ namespace ReflectAR
 
 		// simulation state
 		TArray<V3> X, Prev, Target, LastTarget;
+		TArray<V3> Carry;                                         // after a refit: old targets less the new ones, in the body's axes
+		static constexpr float RefitTime = 0.8f;                  // s over which a refit is eased in
+		float RefitAge = RefitTime;
+		TArray<float> ERestFrom, ERestTo, BRestFrom, BRestTo;
 		TArray<float> MaxDist, SkinK, ERest, BRest;
 		TArray<float> SkinBlend;                                  // per vertex, this Step: the pull to the body per substep (from SkinK)
 		TArray<int32> EA, EB, BA, BB;
@@ -98,8 +103,24 @@ namespace ReflectAR
 		static constexpr float MaxSag = 0.012f;                   // how far the cloth may hang below its cut (m)
 		// the torso's section per height: half-width, centre forward of the joints, half-depth behind
 		// it and in front of it (at FBodyMould's columns: the front follows the mould of the body)
-		float TorsoA[TorsoRows] = {}, TorsoC[TorsoRows] = {}, TorsoB[TorsoRows] = {}, TorsoF[TorsoRows][FBodyMould::Cols] = {};
-		float TorsoT0 = 0, TorsoT1 = 1, TorsoScale = 1;
+		struct FTorsoRows
+		{
+			float A[TorsoRows] = {}, C[TorsoRows] = {}, B[TorsoRows] = {}, F[TorsoRows][FBodyMould::Cols] = {};
+			float T0 = 0, T1 = 1;
+			static FTorsoRows Blend(const FTorsoRows& a, const FTorsoRows& b, float K)
+			{
+				FTorsoRows o;
+				for (int k = 0; k < TorsoRows; k++)
+				{
+					o.A[k] = FMath::Lerp(a.A[k], b.A[k], K); o.B[k] = FMath::Lerp(a.B[k], b.B[k], K); o.C[k] = FMath::Lerp(a.C[k], b.C[k], K);
+					for (int c = 0; c < FBodyMould::Cols; c++) o.F[k][c] = FMath::Lerp(a.F[k][c], b.F[k][c], K);
+				}
+				o.T0 = FMath::Lerp(a.T0, b.T0, K); o.T1 = FMath::Lerp(a.T1, b.T1, K);
+				return o;
+			}
+		};
+		FTorsoRows Torso, TorsoFrom, TorsoTo;                     // in use; before and after the refit being eased in
+		float TorsoScale = 1;
 		V3 TorsoR[TorsoRows];
 
 		// render mesh (split at UV seams)
