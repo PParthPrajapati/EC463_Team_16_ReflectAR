@@ -106,6 +106,7 @@ ReflectAR/
 │   ├── depth.py                 # Depth Anything V2 metric depth (own thread)
 │   ├── geometry.py              # back-projection, camera → mirror transform
 │   ├── filters.py               # One-Euro / Kalman pose predictor
+│   ├── arms.py                  # keeps the arms the length they are when the tracker foreshortens them
 │   ├── gestures.py              # swipe + fist-hold detection
 │   ├── recorded.py              # plays a tools/record_spin.py recording back as if it were the RealSense
 │   ├── camtilt.py               # measures the camera's pitch from the depth image (--measure-tilt)

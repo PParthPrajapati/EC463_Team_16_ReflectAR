@@ -24,6 +24,7 @@ namespace ReflectAR
 		MeasuredFor = bSnap ? 0.f : MeasuredFor + Dt;
 		Derive(bSnap);
 		ClearArmsOfTorso();
+		KeepArmLengths();
 		Valid = true;
 	}
 
@@ -69,6 +70,51 @@ namespace ReflectAR
 				if (Move <= 0.f) continue;
 				for (int i = k; i < (k == 0 ? 1 : 5); i++) J[Arm[s][i]] += To * Move;
 			}
+	}
+
+	/**
+	 * Perception sends arms of the right length, but it filters each joint by itself, and the steps
+	 * above move them again: for a few frames of a fast movement a forearm shrank to a quarter, and
+	 * the sleeve on it stuck out past the hand. The joints are put right again along their lines of
+	 * sight, so they stay on the arm in the picture, the elbow (the least certain) giving way most.
+	 */
+	void FBodyRig::KeepArmLengths()
+	{
+		if (ArmLen[0] <= 0.f || ArmLen[1] <= 0.f) return;
+		static const int Arm[2][6] =
+		{
+			{ LM::LShoulder, LM::LElbow, LM::LWrist, LM::LPinky, LM::LIndex, LM::LThumb },
+			{ LM::RShoulder, LM::RElbow, LM::RWrist, LM::RPinky, LM::RIndex, LM::RThumb },
+		};
+		constexpr float Slack = 0.08f;
+		// how much a joint gives (m^2): the elbow, often hidden, far more than the wrist; a bone, next to nothing
+		constexpr float GiveE = 0.12f * 0.12f, GiveW = 0.05f * 0.05f, GiveBone = 0.006f * 0.006f;
+		for (const int (&A)[6] : Arm)
+		{
+			const V3 S = J[A[0]], E0 = J[A[1]], W0 = J[A[2]], De = Normalized(E0 - CamPos), Dw = Normalized(W0 - CamPos);
+			float e = 0.f, w = 0.f;                          // m further from the camera
+			for (int It = 0; It < 10; It++)
+			{
+				const V3 E = E0 + De * e, W = W0 + Dw * w;
+				float Hee = 1.f / GiveE, Hww = 1.f / GiveW, Hew = 0.f, Ge = -e / GiveE, Gw = -w / GiveW;
+				auto Bone = [&](const V3& V, float L, float Je, float Jw)      // V: the bone; Je, Jw: how its length goes with e and w
+				{
+					const float n = V.Size(), r = n - FMath::Clamp(n, L * (1.f - Slack), L * (1.f + Slack));
+					if (r == 0.f) return;
+					Hee += Je * Je / GiveBone; Hww += Jw * Jw / GiveBone; Hew += Je * Jw / GiveBone;
+					Ge -= Je * r / GiveBone; Gw -= Jw * r / GiveBone;
+				};
+				const V3 Up1 = E - S, Fore = W - E, Nu = Normalized(Up1), Nf = Normalized(Fore);
+				Bone(Up1, ArmLen[0], Dot(Nu, De), 0.f);
+				Bone(Fore, ArmLen[1], -Dot(Nf, De), Dot(Nf, Dw));
+				const float Det = Hee * Hww - Hew * Hew;
+				const float de = FMath::Clamp((Ge * Hww - Gw * Hew) / Det, -0.06f, 0.06f), dw = FMath::Clamp((Gw * Hee - Ge * Hew) / Det, -0.06f, 0.06f);
+				e += de; w += dw;
+				if (FMath::Abs(de) + FMath::Abs(dw) < 2e-4f) break;
+			}
+			J[A[1]] += De * e;
+			for (int k = 2; k < 6; k++) J[A[k]] += Dw * w;
+		}
 	}
 
 	// ------------------------------------------------------------------ depth stabilisation

@@ -561,6 +561,7 @@ void AReflectARMirror::Tick(float Dt)
 		Tracking->Predict(Target, bPredict, bPredict && !bMatchFeed);
 		if (!bHadBody) Shape.Reset(Rig);                  // a new person: measure them from scratch
 		Rig.bDepthMeasured = F->bSensorDepth;
+		for (int k = 0; k < 2; k++) Rig.ArmLen[k] = F->Arms.Num() == 2 ? F->Arms[k] : 0.f;
 		if (F->Cam.Valid()) Rig.CamPos = CamPosBody(F->Cam);     // depth is stabilised along the camera's lines of sight
 		Rig.Update(Tracking->Joints, Tracking->Visibility, Dt, !bHadBody || NowT - LastTracked > 0.5);
 		// back after a gap: the body is somewhere else, and the cloth goes there with it. Left to

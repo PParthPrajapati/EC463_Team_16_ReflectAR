@@ -1,0 +1,96 @@
+"""Arms that keep their length.
+
+A joint's pixel is good to a couple of centimetres, but the depth under it is that of whatever is
+in front there. With an arm pointed at the camera, or the arms crossed, that is a hand and not the
+elbow behind it: the upper arm then measured 0.5 m and the forearm 0.03 m, and a sleeve cut for the
+real arm folded up round the one and hung far past the hand of the other. The bones' lengths are
+learnt while an arm is seen side on, and joints that would break them are moved, mostly along their
+lines of sight, no further than it takes.
+"""
+import numpy as np
+
+SHARE = (0.55, 0.47)                              # of the torso's length: a usual build's, until the arms are measured
+ARMS = ((11, 13, 15, (17, 19, 21)), (12, 14, 16, (18, 20, 22)))      # shoulder, elbow, wrist, the hand's
+
+
+class ArmLengths:
+    def __init__(self, cfg=None):
+        self.c = {"slack": 0.06,                 # a bone may measure this share off its length: noise, not an error
+                  "min_samples": 15, "time_constant_s": 3.0,
+                  "elbow_m": (0.015, 0.12), "wrist_m": (0.012, 0.04),      # how sure a joint is across and along its line of sight
+                  "bone_m": 0.006, **(cfg or {})}
+        self.reset()
+
+    def reset(self):
+        self.len = None                          # upper arm, forearm (both arms' together)
+        self.used = None                         # the same, or the guess until then
+        self.seen = []
+        self.t = None
+
+    def _learn(self, t, P, vis):
+        dt, self.t = min(max(t - self.t, 0.0), 0.2) if self.t is not None else 0.0, t
+        for s, e, w, _ in ARMS:
+            if min(vis[s], vis[e], vis[w]) < 0.9:
+                continue
+            b = np.array([P[e] - P[s], P[w] - P[e]])
+            n = np.linalg.norm(b, axis=1)
+            if np.any(np.abs(b[:, 2]) > 0.35 * n) or not (0.18 < n[0] < 0.45 and 0.15 < n[1] < 0.4):
+                continue
+            if self.len is None:
+                self.seen.append(n)
+                if len(self.seen) >= self.c["min_samples"]:
+                    self.len = np.median(self.seen, axis=0)
+            else:                                # towards the median: a step each way, however far off
+                self.len = self.len + np.clip(n - self.len, -0.02, 0.02) * (1.0 - np.exp(-dt / self.c["time_constant_s"]))
+
+    def __call__(self, t, P, vis):
+        """P: joints in the camera's frame (camera at the origin); returns them with the arms put right."""
+        self._learn(t, P, vis)
+        lens, slack = self.len, self.c["slack"]
+        if lens is None:                         # a guess, held loosely
+            self.used = None
+            if min(vis[[11, 12, 23, 24]]) < 0.5:
+                return P
+            torso = float(np.linalg.norm((P[11] + P[12] - P[23] - P[24]) / 2))
+            if not 0.35 < torso < 0.7:
+                return P
+            lens, slack = np.array(SHARE) * torso, 2.5 * slack
+        self.used = lens
+        lo, hi = lens * (1.0 - slack), lens * (1.0 + slack)
+        out = P
+        for s, e, w, hand in ARMS:
+            n = np.linalg.norm([P[e] - P[s], P[w] - P[e]], axis=1)
+            if np.all((n >= lo) & (n <= hi)):
+                continue
+            E, W = self._solve(P[s], P[e], P[w], lo, hi)
+            if out is P:
+                out = P.copy()
+            out[e], out[w] = E, W
+            out[list(hand)] += W - P[w]
+        return out
+
+    def _solve(self, S, E0, W0, lo, hi):
+        """Least squares: the bones within their lengths, the joints as near as can be to where they were seen."""
+        prior = np.zeros((6, 6))
+        for k, (q, (across, along)) in enumerate(((E0, self.c["elbow_m"]), (W0, self.c["wrist_m"]))):
+            d = q / np.linalg.norm(q)
+            prior[3 * k:3 * k + 3, 3 * k:3 * k + 3] = (np.eye(3) - np.outer(d, d)) / across ** 2 + np.outer(d, d) / along ** 2
+        x0 = np.concatenate([E0, W0])
+        x = x0.copy()
+        k = 1.0 / self.c["bone_m"] ** 2
+        for _ in range(12):
+            A, b = prior.copy(), prior @ (x0 - x)
+            for i, (v, J) in enumerate(((x[:3] - S, (1.0, 0.0)), (x[3:] - x[:3], (-1.0, 1.0)))):
+                n = max(float(np.linalg.norm(v)), 1e-3)
+                r = n - min(max(n, lo[i]), hi[i])
+                if r == 0.0:
+                    continue
+                g = np.concatenate([J[0] * v / n, J[1] * v / n])
+                A += k * np.outer(g, g)
+                b -= k * r * g
+            step = np.linalg.solve(A, b)
+            m = float(np.abs(step).max())
+            x += step * min(1.0, 0.08 / max(m, 1e-9))
+            if m < 1e-4:
+                break
+        return x[:3], x[3:]

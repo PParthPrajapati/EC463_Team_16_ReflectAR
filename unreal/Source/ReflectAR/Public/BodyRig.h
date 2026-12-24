@@ -78,6 +78,7 @@ namespace ReflectAR
 		/** The joints' depths are measured by a depth camera. Then the tracked depth difference across
 		 * the shoulders is believed until they are nearly side-on (one hides the other): they also look
 		 * narrower from behind and from pose to pose, which is not a turn. */
+		float ArmLen[2] = { 0.f, 0.f };           // upper arm and forearm as perception knows them (m; 0 = not yet)
 		bool bDepthMeasured = false;
 		/** Seconds the body has been measured without a break, whole and in range: garments are only re-cut to settled measures. */
 		float MeasuredFor = 0;
@@ -99,6 +100,7 @@ namespace ReflectAR
 		bool bMeasured = false;
 		void Derive(bool bResetMeasures);
 		void ClearArmsOfTorso();
+		void KeepArmLengths();
 		float Seg(int a, int b) const { return FVector3f::Distance(J[a], J[b]); }
 
 		// depth stabilisation

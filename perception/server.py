@@ -30,6 +30,7 @@ from distance import DistanceCalibrator, DistanceEstimator, RangeCheck, load_dep
 from filters import RayPredictor
 from geometry import Intrinsics, skeleton_distance, CameraToMirror
 from gestures import Gestures, SIDES
+from arms import ArmLengths
 from bodyshape import BodyShape
 from transport import Streamer
 from webcam import Camera
@@ -125,6 +126,8 @@ class Tracker:
         self.f_eye = RayPredictor(**cfg["filters"]["eye"])
         self.gest = Gestures(cfg["gestures"])
         self.shape = BodyShape(cfg.get("shape")) if sensor else None    # the user's build, from measured depth
+        self.arms = ArmLengths(cfg.get("arms"))
+        self.parts = Parts(cfg.get("parts"))         # skin and the clothes they came in, by colour
         self.range = RangeCheck(*cfg["range_m"])
         self.fists = {}
         self.last_seen = 0.0
@@ -150,7 +153,7 @@ class Tracker:
         if self.calib is not None:
             self.calib.add(*self.distance.raw)
 
-        P_c = self._joints(uv, world, vis, dist)
+        P_c = self.arms(stamp, self._joints(uv, world, vis, dist), vis)
         # filtered in the camera's frame, where depth noise and pixel noise are separate
         P_f, V_f = self.f_joints(P_c, stamp, vis)
         P_m, V_m = self.to_mirror(P_f), self.to_mirror.direction(V_f)
@@ -160,6 +163,8 @@ class Tracker:
         if self.sensor and not self.args.no_shape and lo <= dist <= hi:
             msg["shape"] = self.shape.update(stamp, lambda us, vs: self.depth.line(us, vs, self.W, self.H),
                                              uv, P_c, vis, self.K.fx, self.K.fy)
+        if self.arms.used is not None:
+            msg["arms"] = np.round(self.arms.used, 4).tolist()
         self.fists = self.hands.submit(frame, self._raised_hands(uv, vis, P_m))
         d = self.distance
         msg.update(tracked=True, range=self.range(dist), dist=dist,
@@ -224,6 +229,7 @@ class Tracker:
             self.f_joints.reset()
             self.f_eye.reset()
             self.distance.reset()
+            self.arms.reset()
 
 
 def write_snapshot(path, frame, res, msg, fists):
