@@ -563,11 +563,16 @@ void AReflectARMirror::Tick(float Dt)
 		Rig.bDepthMeasured = F->bSensorDepth;
 		if (F->Cam.Valid()) Rig.CamPos = CamPosBody(F->Cam);     // depth is stabilised along the camera's lines of sight
 		Rig.Update(Tracking->Joints, Tracking->Visibility, Dt, !bHadBody || NowT - LastTracked > 0.5);
+		// back after a gap: the body is somewhere else, and the cloth goes there with it. Left to
+		// inertia, it was dragged across the picture and torn over the arms.
+		if (bHadBody && NowT - LastTracked > 0.15) for (FGarmentSlot& G : Garments) G.Sim->Carried();
 		bHadBody = true;
 		LastTracked = NowT;
 	}
-	// hold the last pose 0.5 s, then fade over 0.3 s; dim while out of range
-	const float FadeTo = !bHadBody || NowT - LastTracked > 0.5 ? 0.f : (F.IsValid() && F->Range == TEXT("ok") ? 1.f : 0.35f);
+	// Hold the last pose 0.8 s (most dropouts are over by then), then fade over 0.3 s. Out of range
+	// the garment stays solid: the camera image is dimmed and a prompt says where to stand, and a
+	// see-through garment shows its own far side and the user's clothes through it.
+	const float FadeTo = !bHadBody || NowT - LastTracked > 0.8 ? 0.f : 1.f;
 	Visible = FMath::FInterpConstantTo(Visible, FadeTo, Dt, 1.f / 0.3f);
 	if (Visible <= 0.f && NowT - LastTracked > 0.8) bHadBody = false;
 

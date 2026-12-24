@@ -43,6 +43,8 @@ namespace ReflectAR
 		void Prepare(double Now);
 		/** Simulates one frame and refreshes BodySection / Trims. */
 		void Step(float Dt, double Now);
+		/** The body has jumped (tracking was lost for a moment): the next Step moves the cloth all the way with it. */
+		void Carried() { bCarried = true; }
 		/** True once after a new mesh was swapped in: its sections must be re-created. */
 		bool ConsumeTopologyChanged() { const bool b = bTopologyChanged; bTopologyChanged = false; return b; }
 
@@ -75,7 +77,7 @@ namespace ReflectAR
 		const FBodyRig& Body;
 		TSharedPtr<FGarmentMeshData> Data;
 		FRestSkeleton Built;
-		bool bHasMesh = false, bSimInit = false, bTopologyChanged = false, bAuthored = false;
+		bool bHasMesh = false, bSimInit = false, bTopologyChanged = false, bAuthored = false, bCarried = false;
 		TFuture<TSharedPtr<FBuilt>> Pending;
 		double DriftSince = -1, LastApplied = -100, FirstApplied = -100, LastStep = -100;
 

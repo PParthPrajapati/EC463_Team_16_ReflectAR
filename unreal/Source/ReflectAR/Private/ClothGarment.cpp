@@ -436,7 +436,8 @@ namespace ReflectAR
 		const bool bFresh = !bSimInit;
 		if (!bSimInit) { X = Target; Prev = Target; LastTarget = Target; bSimInit = true; }
 		// worn again after a while off: it comes back as it last hung, carried to the current pose
-		const bool bResume = Now - LastStep > 0.25;
+		const bool bResume = bCarried || Now - LastStep > 0.25;
+		bCarried = false;
 		LastStep = Now;
 		// Carry the cloth along with the body's own motion: only (1 - Follow) of each movement is
 		// left to inertia, so the garment doesn't trail behind the user but still swings locally.

@@ -244,7 +244,7 @@ Startup prints a `[backend] …` line saying which device each model runs on, a 
 
 For the garments to land on the reflection, `perception/calib/config.json` must describe the mirror: `screen` is the display's active area in metres (and its resolution), and `camera_pose` is where the camera's colour lens sits relative to the display's lower-left corner (`pos_m`: x to the right, y up, z out of the glass) and how far it is pitched down (`tilt_down_deg`), for a camera on top of the mirror looking down at the user. One degree of tilt error moves the garment about 3.5 cm on a user 2 m away, so measure it carefully. `tools/tilt_recording.py` re-shoots a recording as a pitched-down camera would have seen it, to test a tilt without the mirror.
 
-Stand **1–3 m** from the screen. Outside that range a prompt shows ("Please step back" / "Come a little closer"), garments dim, and gestures are disabled.
+Stand **1–3 m** from the screen. Outside that range a prompt shows ("Please step back" / "Come a little closer"), the camera picture dims, and gestures are disabled.
 
 ### Useful `server.py` flags
 
