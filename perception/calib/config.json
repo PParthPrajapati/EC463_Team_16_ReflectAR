@@ -65,7 +65,7 @@
     "idle_pose_fps": 6.0
   },
   "filters": {
-    "_note": "PosePredictor: One-Euro at rest, constant-velocity Kalman (accel_std, m/s^2) once the smoothed speed passes gate_speed (m/s). meas_std = landmark noise per Mirror axis (m).",
+    "_note": "PosePredictor: One-Euro at rest, constant-velocity Kalman (accel_std, m/s^2) once the smoothed speed passes gate_speed (m/s). meas_std = landmark noise across the picture, twice (m, at 1.7 m), and in depth (m).",
     "joints": {
       "mincutoff": 1.2,
       "beta": 0.8,

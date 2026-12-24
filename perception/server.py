@@ -11,7 +11,7 @@ The wire format is described in transport.py.
 
 Latency: each 'J' frame carries joint positions *and velocities* at the frame's capture time
 't' plus its send time 't_send'; the renderer extrapolates them to the moment each rendered frame
-reaches the screen (see filters.PosePredictor, TrackingClient.Predict).
+reaches the screen (see filters.RayPredictor, TrackingClient.Predict).
 
 Run:  .venv/bin/python server.py [--snapshot debug.jpg] [--no-image]
       (macOS with a RealSense: sudo .venv/bin/python server.py)
@@ -27,7 +27,7 @@ from blazepose import BlazePose, DET_SIZE, LM_SIZE, frame_mask
 from handpose import HandPose, HAND_SIZE, is_fist
 from depth import MonoDepth, IN_H, IN_W
 from distance import DistanceCalibrator, DistanceEstimator, RangeCheck, load_depth_calib
-from filters import PosePredictor
+from filters import RayPredictor
 from geometry import Intrinsics, skeleton_distance, CameraToMirror
 from gestures import Gestures, SIDES
 from bodyshape import BodyShape
@@ -114,8 +114,8 @@ class Tracker:
         self.to_mirror = CameraToMirror(cfg["camera_pose"])
         self.distance = DistanceEstimator(cal, cfg["depth"], sensor)
         self.calib = DistanceCalibrator(args.calib_dist, cal) if args.calib_dist else None
-        self.f_joints = PosePredictor(**cfg["filters"]["joints"])
-        self.f_eye = PosePredictor(**cfg["filters"]["eye"])
+        self.f_joints = RayPredictor(**cfg["filters"]["joints"])
+        self.f_eye = RayPredictor(**cfg["filters"]["eye"])
         self.gest = Gestures(cfg["gestures"])
         self.shape = BodyShape(cfg.get("shape")) if sensor else None    # the user's build, from measured depth
         self.range = RangeCheck(*cfg["range_m"])
@@ -144,8 +144,11 @@ class Tracker:
             self.calib.add(*self.distance.raw)
 
         P_c = self._joints(uv, world, vis, dist)
-        P_m, V_m = self.f_joints(self.to_mirror(P_c), stamp, vis)
-        eye, eye_v = self.f_eye(self.to_mirror((P_c[L_EYE] + P_c[R_EYE]) / 2), stamp)
+        # filtered in the camera's frame, where depth noise and pixel noise are separate
+        P_f, V_f = self.f_joints(P_c, stamp, vis)
+        P_m, V_m = self.to_mirror(P_f), self.to_mirror.direction(V_f)
+        eye, eye_v = self.f_eye((P_c[L_EYE] + P_c[R_EYE]) / 2, stamp)
+        eye, eye_v = self.to_mirror(eye), self.to_mirror.direction(eye_v)
         lo, hi = self.cfg["range_m"]
         if self.sensor and not self.args.no_shape and lo <= dist <= hi:
             msg["shape"] = self.shape.update(stamp, lambda us, vs: self.depth.line(us, vs, self.W, self.H),

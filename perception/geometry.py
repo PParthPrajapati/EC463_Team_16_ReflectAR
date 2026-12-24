@@ -60,3 +60,7 @@ class CameraToMirror:
 
     def __call__(self, p_c):
         return (np.asarray(p_c) @ self.R.T) + self.pos
+
+    def direction(self, v_c):
+        """A velocity or other direction: turned, not moved."""
+        return np.asarray(v_c) @ self.R.T

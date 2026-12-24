@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import distance
 from distance import DistanceEstimator, RangeCheck
 from fake_server import skeleton
-from filters import KalmanCV, OneEuro, PosePredictor
+from filters import KalmanCV, OneEuro, PosePredictor, RayPredictor
 from geometry import CameraToMirror, Intrinsics, skeleton_distance
 from gestures import Gestures
 from transport import Streamer
@@ -74,6 +74,25 @@ class Filters(unittest.TestCase):
         for i in range(60):
             _, v = f(np.array([[1.0 * i / 30, 0.0, 2.0]]), i / 30)
         self.assertAlmostEqual(float(v[0, 0]), 1.0, places=1)
+
+    def test_depth_noise_on_a_low_joint_is_not_motion(self):
+        """A hip 300 px below the image centre whose measured depth jitters, on someone standing still."""
+        f, rng = RayPredictor(), np.random.default_rng(0)
+        out = []
+        for i in range(300):
+            z = 1.7 + rng.normal(0, 0.02)
+            px = rng.normal(0, 1.0, 2) + (120, 300)
+            p, v = f(np.array([[px[0] * z / 700, px[1] * z / 700, z]]), i / 30)
+            out.append(np.r_[p[0], v[0]])
+        out = np.array(out[60:])
+        self.assertLess(np.abs(out[:, 3:]).max(), 0.05)
+        self.assertLess(np.diff(out[:, 1]).std(), 0.003)
+
+    def test_ray_predictor_recovers_a_velocity(self):
+        f, v = RayPredictor(), np.array([0.6, -0.2, -0.9])
+        for i in range(60):
+            p, got = f(np.array([[0.2, 0.4, 3.0]]) + v * i / 30, i / 30)
+        np.testing.assert_allclose(got[0], v, atol=0.08)
 
 
 class Distance(unittest.TestCase):

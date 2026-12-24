@@ -117,3 +117,29 @@ class PosePredictor:
 
     def reset(self):
         self.oe.reset(); self.fast.reset(); self.slow.reset()
+
+
+class RayPredictor:
+    """PosePredictor for points measured by a camera, in the camera's frame: X, Y, Z in metres.
+
+    A measured depth is several times noisier than a pixel, and that noise moves a point along its
+    line of sight: 300 px below the image centre, 27 mm of it is also 12 mm of "vertical" motion.
+    Filtered as X, Y and Z, that reads as a joint moving at up to 1.5 m/s on someone standing
+    still, which opens the predictor's gate and is then extrapolated. So the direction (X/Z, Y/Z:
+    pixel noise only) and the depth are filtered apart, each with its own noise, and put together
+    again. Directions are scaled to metres at REF_Z, where meas_std[:2] applies.
+    """
+    REF_Z = 1.7
+
+    def __init__(self, **kw):
+        self.f = PosePredictor(**kw)
+
+    def __call__(self, p, t, vis=None):
+        p = np.asarray(p, np.float64)
+        z = np.maximum(p[..., 2:], 0.1)
+        q, qv = self.f(np.concatenate([p[..., :2] / z * self.REF_Z, z], axis=-1), t, vis)
+        d, dv, z, zv = q[..., :2] / self.REF_Z, qv[..., :2] / self.REF_Z, q[..., 2:], qv[..., 2:]
+        return np.concatenate([d * z, z], axis=-1), np.concatenate([dv * z + d * zv, zv], axis=-1)
+
+    def reset(self):
+        self.f.reset()
