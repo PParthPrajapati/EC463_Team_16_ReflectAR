@@ -11,7 +11,7 @@ if [ "$(id -u)" != 0 ] && ioreg -p IOUSB -w0 | grep -q RealSense; then
     sudo -v || exit 1
     ./run_perception.sh "$@" &
     PERCEPTION=$!
-    trap 'sudo kill -INT $PERCEPTION 2>/dev/null' EXIT
+    trap 'sudo kill -TERM $PERCEPTION 2>/dev/null' EXIT
 else
     ./run_perception.sh "$@" &
     PERCEPTION=$!

@@ -16,7 +16,7 @@ reaches the screen (see filters.RayPredictor, TrackingClient.Predict).
 Run:  .venv/bin/python server.py [--snapshot debug.jpg] [--no-image]
       (macOS with a RealSense: sudo .venv/bin/python server.py)
 """
-import argparse, json, os, sys, threading, time
+import argparse, json, os, signal, sys, threading, time
 if sys.platform == "win32":                          # MSMF otherwise takes seconds to open a webcam
     os.environ.setdefault("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0")
 import numpy as np
@@ -356,4 +356,8 @@ def main():
 
 
 if __name__ == "__main__":
+    # a background job starts with SIGINT ignored, so asked to stop that way it ran on, holding the
+    # camera; both signals now exit the normal way, which also stops the camera (realsense.py, atexit)
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     main()
