@@ -569,6 +569,7 @@ void AReflectARMirror::Tick(float Dt)
 		bHadBody = true;
 		LastTracked = NowT;
 	}
+	if (!bTracked || F->Range != TEXT("ok")) Rig.MeasuredFor = 0;
 	// Hold the last pose 0.8 s (most dropouts are over by then), then fade over 0.3 s. Out of range
 	// the garment stays solid: the camera image is dimmed and a prompt says where to stand, and a
 	// see-through garment shows its own far side and the user's clothes through it.

@@ -67,7 +67,8 @@ namespace ReflectAR
 		if (bHasMesh)
 		{
 			// only a sustained change is worth a rebuild (it resets the cloth); tracking jitter is not
-			const bool bDrift = Drifted();
+			// (nor what is measured while they stand half out of the picture or have only just come back)
+			const bool bDrift = Body.MeasuredFor > 1.f && Drifted();
 			if (!bDrift) DriftSince = -1;
 			else if (DriftSince < 0) DriftSince = Now;
 			const double Cooldown = Now - FirstApplied < 15 ? 3 : 10;     // the measured profile settles first

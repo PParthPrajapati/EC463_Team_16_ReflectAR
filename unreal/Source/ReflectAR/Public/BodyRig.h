@@ -79,6 +79,8 @@ namespace ReflectAR
 		 * the shoulders is believed until they are nearly side-on (one hides the other): they also look
 		 * narrower from behind and from pose to pose, which is not a turn. */
 		bool bDepthMeasured = false;
+		/** Seconds the body has been measured without a break, whole and in range: garments are only re-cut to settled measures. */
+		float MeasuredFor = 0;
 		float DepthMinCutoff = 0.35f;     // Hz at rest
 		float DepthBeta = 4.f;            // Hz per m/s of depth speed
 		/** How far the chest is turned away from the camera, degrees (0 = facing it), signed. */

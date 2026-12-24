@@ -21,6 +21,7 @@ namespace ReflectAR
 			bFrontal = true;
 			for (bool& b : bArmSquare) b = true;
 		}
+		MeasuredFor = bSnap ? 0.f : MeasuredFor + Dt;
 		Derive(bSnap);
 		ClearArmsOfTorso();
 		Valid = true;
@@ -191,7 +192,11 @@ namespace ReflectAR
 			else if (Now > Len) Len = Lerp(Len, Now, 0.05f);
 			else if (bSquare) Len = Lerp(Len, Now, 0.004f);
 		};
-		Measure(ShoulderW, Seg(LM::LShoulder, LM::RShoulder), 0.25f, 0.55f, 0.62f * TorsoNow, bFrontal);
+		// Folded arms draw the shoulder joints in by several centimetres, raised ones push them apart.
+		// Neither is the width to cut a garment to, so it is only measured while both arms hang.
+		auto Hangs = [this](int A, int B) { return Dot(Normalized(J[B] - J[A]), Up) < -0.7f; };
+		const bool bArmsHang = Hangs(LM::LShoulder, LM::LElbow) && Hangs(LM::RShoulder, LM::RElbow) && Hangs(LM::LElbow, LM::LWrist) && Hangs(LM::RElbow, LM::RWrist);
+		if (bResetMeasures || bArmsHang) Measure(ShoulderW, Seg(LM::LShoulder, LM::RShoulder), 0.25f, 0.55f, 0.62f * TorsoNow, bFrontal);
 		Measure(HipW, Seg(LM::LHip, LM::RHip), 0.15f, 0.40f, 0.36f * TorsoNow, bFrontal);
 		Measure(HeadR, Seg(LM::LEar, LM::REar) * 0.62f, 0.075f, 0.13f, 0.f, bFrontal);
 		Measure(UpperL, Seg(LM::LShoulder, LM::LElbow), 0.18f, 0.40f, 0.5f * TorsoNow, bArmSquare[0]);
