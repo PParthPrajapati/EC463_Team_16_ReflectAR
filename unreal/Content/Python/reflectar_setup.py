@@ -142,7 +142,9 @@ float e = VC.g * 0.06;                                   // metres from the near
 c *= 1 - 0.16 * saturate(1 - abs(e - 0.016) / 0.0022);   // the line of stitching that holds the hem
 c *= lerp(1, VC.r, 0.6);                                 // creases, under the arms
 float inside = saturate(0.5 - 6 * dot(normalize(Nv), normalize(Cv)));
-return c * lerp(1, 0.5, inside);                         // looking into a sleeve or under the hem"""
+// looking into a sleeve or under the hem. (Only near an opening: far from any, it is cloth folded over
+// itself, in the crook of an elbow, and darkened it read as a slit cut into the sleeve)
+return c * lerp(1, lerp(0.5, 0.92, smoothstep(0.6, 1, VC.g)), inside);"""
 
 
 def build_fabric(mpc, fade):
