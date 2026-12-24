@@ -230,7 +230,11 @@ namespace ReflectAR
 		// the camera a length can only read short (foreshortened, and the tracker flattens depth),
 		// so a longer reading is believed readily and a shorter one only slowly, while seen side-on.
 		const float TorsoNow = FMath::Clamp(FVector3f::Distance(HipC, ShC), 0.35f, 0.75f);
-		TorsoLen = Lerp(TorsoLen, TorsoNow, bResetMeasures ? 1.f : 0.03f);
+		// A torso doesn't get shorter by turning round, but the tracked one does, by up to 6 cm, and the
+		// garment between chest and hips was pushed together into folds across it. The hips hang at the
+		// length last seen instead, which a shorter reading only wears down over some seconds.
+		TorsoLen = Lerp(TorsoLen, TorsoNow, bResetMeasures ? 1.f : TorsoNow > TorsoLen ? 0.03f : 0.002f);
+		HipC -= Up * FMath::Clamp(TorsoLen - TorsoNow, 0.f, 0.07f);
 		auto Measure = [bResetMeasures](float& Len, float Now, float Lo, float Hi, float Prior, bool bSquare)
 		{
 			Now = FMath::Clamp(Now, Lo, Hi);
