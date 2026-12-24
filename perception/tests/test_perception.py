@@ -65,6 +65,19 @@ class Filters(unittest.TestCase):
         p, v = f(np.array([2.0]), 10 / 30)
         self.assertEqual((float(p[0]), float(v[0])), (2.0, 0.0))
 
+    def test_deadband_keeps_noise_at_rest_from_opening_the_filter(self):
+        rng = np.random.default_rng(0)
+        x = rng.normal(0, 0.002, 600)
+        def steps(**kw):
+            f = OneEuro(0.1, 5.0, **kw)
+            y = np.array([f(np.array([v]), i / 30)[0] for i, v in enumerate(x)])
+            return np.abs(np.diff(y[60:])).mean()
+        self.assertLess(steps(deadband=0.03), 0.8 * steps())
+        f = OneEuro(0.1, 5.0, deadband=0.03)                  # and a real movement still gets through
+        for i in range(60):
+            y = f(np.array([0.3 * i / 30]), i / 30)
+        self.assertLess(0.3 * 59 / 30 - y[0], 0.05)
+
     def test_predictor_is_still_at_rest_and_tracks_motion(self):
         f, rng = PosePredictor(), np.random.default_rng(0)
         for i in range(90):

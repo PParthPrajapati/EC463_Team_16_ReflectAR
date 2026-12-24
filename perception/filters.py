@@ -4,8 +4,9 @@ import numpy as np
 
 
 class OneEuro:
-    def __init__(self, mincutoff=1.0, beta=0.02, dcutoff=1.0):
-        self.mincutoff, self.beta, self.dcutoff = mincutoff, beta, dcutoff
+    """deadband: speed (units/s) the noise alone reads as at rest, which doesn't open the filter."""
+    def __init__(self, mincutoff=1.0, beta=0.02, dcutoff=1.0, deadband=0.0):
+        self.mincutoff, self.beta, self.dcutoff, self.deadband = mincutoff, beta, dcutoff, deadband
         self.x = None
         self.dx = None
         self.t = None
@@ -25,7 +26,7 @@ class OneEuro:
         dx = (x - self.x) / dt
         a_d = self._alpha(self.dcutoff, dt)
         self.dx = a_d * dx + (1 - a_d) * self.dx
-        cutoff = self.mincutoff + self.beta * np.abs(self.dx)
+        cutoff = self.mincutoff + self.beta * np.maximum(np.abs(self.dx) - self.deadband, 0.0)
         a = 1.0 / (1.0 + (1.0 / (2 * np.pi * cutoff)) / dt)
         self.x = a * x + (1 - a) * self.x
         return self.x.copy()
@@ -91,9 +92,10 @@ class PosePredictor:
     """
 
     def __init__(self, mincutoff=1.2, beta=0.8, accel_std=25.0, gate_accel_std=2.0,
-                 gate_speed=(0.1, 0.35), meas_std=(0.004, 0.004, 0.02), max_speed=4.0):
+                 gate_speed=(0.1, 0.35), meas_std=(0.004, 0.004, 0.02), max_speed=4.0,
+                 deadband=0.0):
         self.meas = np.asarray(meas_std, np.float64)
-        self.oe = OneEuro(mincutoff, beta)
+        self.oe = OneEuro(mincutoff, beta, deadband=deadband * self.meas / self.meas[0])      # (depth is noisier)
         self.fast = KalmanCV(accel_std, self.meas)
         self.slow = KalmanCV(gate_accel_std, self.meas)
         self.lo, self.hi = gate_speed
