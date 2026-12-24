@@ -45,6 +45,8 @@ AReflectARMirror::AReflectARMirror()
 	KeyLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("KeyLight"));
 	KeyLight->SetupAttachment(RootComponent);
 	KeyLight->ForwardShadingPriority = 1;   // the key, not the fill, is the main light for translucency (set before the proxy exists)
+	BounceLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("BounceLight"));
+	BounceLight->SetupAttachment(RootComponent);
 	FillLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("FillLight"));
 	FillLight->SetupAttachment(RootComponent);
 	PostProcess = CreateDefaultSubobject<UPostProcessComponent>(TEXT("Look"));
@@ -112,14 +114,18 @@ void AReflectARMirror::BeginPlay()
 	S.bOverride_LensFlareIntensity = true; S.LensFlareIntensity = 0.f;
 
 	// key with soft shadows and contact shadows, plus a dim fill so shadowed folds aren't black
-	for (UDirectionalLightComponent* L : { KeyLight, FillLight })
+	for (UDirectionalLightComponent* L : { KeyLight, BounceLight, FillLight })
 	{
 		L->SetMobility(EComponentMobility::Movable);
 		L->bAtmosphereSunLight = false;
 	}
-	KeyLight->SetIntensity(KeyLux);
+	KeyLight->SetIntensity(KeyLux * ShadowShare);
+	BounceLight->SetIntensity(KeyLux * (1.f - ShadowShare));
+	BounceLight->SetCastShadows(false);
 	KeyLight->SetLightSourceAngle(10.f);            // a large, soft source: a window or a ceiling fixture, not the sun
-	KeyLight->ShadowAmount = 0.6f;                  // a room bounces light into shadows; black ones under an arm read as holes
+	// A room bounces light into shadows: black ones under an arm read as holes, and with the arms held
+	// forward, as a stripe down the belly. The light's own ShadowAmount does nothing with virtual
+	// shadow maps, so most of the light comes from BounceLight, the same but without shadows.
 	KeyLight->SetCastShadows(true);
 	KeyLight->ContactShadowLength = 0.03f;
 	FillLight->SetIntensity(FillLux);
@@ -584,7 +590,7 @@ void AReflectARMirror::Tick(float Dt)
 	// the body: further to the side, the head's stand-in (larger than the head) throws a hard shadow
 	// across one shoulder of the garment, which reads as a piece missing beside the neck
 	const float Zs = bMirror ? 1.f : -1.f;
-	KeyLight->SetWorldRotation(BodyDirToUE(V3(0.2f, -0.5f, Zs)).Rotation());
+	for (UDirectionalLightComponent* L : { KeyLight, BounceLight }) L->SetWorldRotation(BodyDirToUE(V3(0.2f, -0.5f, Zs)).Rotation());
 	// The garments stand in the user's room, so they are lit like it: as bright as the camera image's
 	// white surfaces (a white garment at the fixed light levels renders at 0.92; clothes on a person
 	// are a little darker than the walls around them) and with half of their colour cast.
@@ -599,8 +605,9 @@ void AReflectARMirror::Tick(float Dt)
 	RoomLight = FMath::Lerp(RoomLight, Want, 1.f - FMath::Exp(-Dt / 1.f));
 	const float RoomMax = FMath::Max3(RoomLight.R, RoomLight.G, RoomLight.B);
 	const FLinearColor RoomTint(RoomLight.R / RoomMax, RoomLight.G / RoomMax, RoomLight.B / RoomMax);
-	for (UDirectionalLightComponent* L : { KeyLight, FillLight }) L->SetLightColor(RoomTint, false);
-	KeyLight->SetIntensity(KeyLux * RoomMax);
+	for (UDirectionalLightComponent* L : { KeyLight, BounceLight, FillLight }) L->SetLightColor(RoomTint, false);
+	KeyLight->SetIntensity(KeyLux * ShadowShare * RoomMax);
+	BounceLight->SetIntensity(KeyLux * (1.f - ShadowShare) * RoomMax);
 	FillLight->SetIntensity(FillLux * RoomMax);
 	FillLight->SetWorldRotation(BodyDirToUE(V3(-0.7f, -0.2f, Zs)).Rotation());
 

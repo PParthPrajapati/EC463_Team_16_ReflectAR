@@ -71,6 +71,8 @@ public:
 	// physical lighting: lux, with a camera exposure of EV100 ~10 (ISO 100, 1/60 s, f/4)
 	UPROPERTY(EditAnywhere, Category = "ReflectAR|Look") float KeyLux = 3000.f;
 	UPROPERTY(EditAnywhere, Category = "ReflectAR|Look") float FillLux = 700.f;
+	/** How much of the key light an arm can take away from the garment behind it. */
+	UPROPERTY(EditAnywhere, Category = "ReflectAR|Look") float ShadowShare = 0.35f;
 	/** Ambient light on the fabric (luminance of a white surface, cd/m2): the room's bounce light. */
 	UPROPERTY(EditAnywhere, Category = "ReflectAR|Look") float Ambient = 120.f;
 	/** Strength of the soft drape folds shaded into every fabric (times each garment's own Fold). */
@@ -127,6 +129,7 @@ private:
 	UPROPERTY() UProceduralMeshComponent* FeedQuad = nullptr;
 	UPROPERTY() UStaticMeshComponent* Cube = nullptr;
 	UPROPERTY() UDirectionalLightComponent* KeyLight = nullptr;
+	UPROPERTY() UDirectionalLightComponent* BounceLight = nullptr;    // the share of the key light that casts no shadow
 	UPROPERTY() UDirectionalLightComponent* FillLight = nullptr;
 	UPROPERTY() UPostProcessComponent* PostProcess = nullptr;
 	UPROPERTY() TArray<TObjectPtr<UObject>> Keep;          // components and materials owned here
