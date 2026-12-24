@@ -19,6 +19,16 @@ namespace ReflectAR
 	 * seams, with normals from the welded mesh (no shading seams) and tangents for the normal map,
 	 * plus the front closure (Trims) riding on it. Pure C++: AReflectARMirror uploads the sections.
 	 */
+	/** The person mask with skin and the user's own clothes told apart, and how the body projects into it. */
+	struct FPicture
+	{
+		const TArray<uint8>* Px = nullptr;
+		int W = 0, H = 0;
+		double T = 0;                     // its capture time: a new picture has another
+		FVector4f Rows[3];
+		V3 CamPos = V3::ZeroVector, Shift = V3::ZeroVector;      // the viewpoint; how far the body has moved since
+	};
+
 	class FClothGarment
 	{
 	public:
@@ -43,6 +53,8 @@ namespace ReflectAR
 		void Prepare(double Now);
 		/** Simulates one frame and refreshes BodySection / Trims. */
 		void Step(float Dt, double Now);
+		/** What the camera sees of the user, for the next Step (null Px: nothing). */
+		FPicture Picture;
 		/** The body has jumped (tracking was lost for a moment): the next Step moves the cloth all the way with it. */
 		void Carried() { bCarried = true; }
 		/** True once after a new mesh was swapped in: its sections must be re-created. */
@@ -72,6 +84,7 @@ namespace ReflectAR
 		void BuildColliders();
 		bool CollideTorso(V3& P, V3& OutN) const;
 		void UpdateRenderMesh();
+		void CoverClothes(float Dt);
 		void Tangents(FMeshSection& Sec);
 
 		const FBodyRig& Body;
@@ -128,6 +141,28 @@ namespace ReflectAR
 
 		// render mesh (split at UV seams)
 		TArray<V3> SimN, TAcc, BAcc;
+
+		// Letting out: how far each vertex is drawn from where it is simulated, so that the garment
+		// covers the clothes the user came in (body axes; now, and what the last picture asks for)
+		TArray<V3> Let, LetTo, Shown;
+		struct FLetMesh { TArray<int32> Tris, EA, EB; TArray<float> InvDeg, Give, Torso; };     // (Give: how much of MaxLet a vertex may take; Torso: 0 on a sleeve)
+		struct FLetIn
+		{
+			TArray<uint8> Px;
+			FPicture Picture;
+			TArray<V3> X;
+			TSharedPtr<const FLetMesh> Mesh;
+			V3 R, U, F, ShC, Arm[2][4];
+			float Unit = 1, Sleeve = 0;
+		};
+		static TArray<V3> LetOut(const FLetIn& In);
+		TSharedPtr<const FLetMesh> LetMesh;
+		TFuture<TArray<V3>> LetJob;
+		bool bLetFirst = false;
+		double LetT = 0;
+		V3 LetJ[8] = {};                                          // the joints a step ago, and how fast the fastest moves (m/s)
+		float LetSpeed = 0;
+		static constexpr float MaxLet = 0.07f, LetRest = 0.3f, LetMoving = 0.015f;    // m; s
 
 		// shading data per simulated vertex: 0..1 over EdgeBand from an edge of the cloth; 1 / its
 		// number of neighbours; how open it is (creases and the cloth under an arm are darker)

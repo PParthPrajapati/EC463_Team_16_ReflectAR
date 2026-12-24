@@ -268,6 +268,14 @@ namespace ReflectAR
 			Torso.A[k] *= FMath::Lerp(1.f, Dome, 0.5f); Torso.B[k] *= Dome; Torso.C[k] *= Dome;
 		}
 		TorsoFrom = Worn; TorsoTo = Torso;
+		TSharedPtr<FLetMesh> Lm = MakeShared<FLetMesh>();
+		Lm->Tris = Data->Tris; Lm->EA = EA; Lm->EB = EB; Lm->InvDeg = InvDeg;
+		Lm->Give.SetNumUninitialized(N);
+		// (a collar stays on the neck: there is nothing of the user's shirt to cover up there)
+		for (int i = 0; i < N; i++) Lm->Give[i] = 1.f - 0.65f * Ramp(Built.L + 0.05f * Built.u, Built.L + 0.09f * Built.u, Data->Rest[i].Y) * (1.f - Ramp(0.05f * Built.u, 0.075f * Built.u, FMath::Abs(Data->Rest[i].X)));
+		Lm->Torso.SetNumUninitialized(N);
+		for (int i = 0; i < N; i++) Lm->Torso[i] = 1.f - Clamp01(ArmW[i]);
+		LetMesh = Lm;
 		bHasMesh = true;
 		bSimInit = bSame;
 		if (bSame) RefitAge = 0.f; else RefitAge = RefitTime;
@@ -583,21 +591,275 @@ namespace ReflectAR
 				X[i] = P;
 			}
 		}
+		CoverClothes(Dt);
 		UpdateRenderMesh();
-		if (Trims.IsValid()) Trims->Update(X, SimN);
+		if (Trims.IsValid()) Trims->Update(Shown, SimN);
 		LastStepMs = float((FPlatformTime::Seconds() - T0) * 1000.0);
+	}
+
+	void FClothGarment::CoverClothes(float Dt)
+	{
+		const int N = X.Num();
+		const V3 R = Body.Right, U = Body.Up, F = Body.Fwd;
+		if (Let.Num() != N || LetTo.Num() != N) { Let.Init(V3::ZeroVector, N); LetTo.Init(V3::ZeroVector, N); LetT = 0; }
+		if (LetJob.IsValid() && LetJob.IsReady())
+		{
+			TArray<V3> Got = LetJob.Get();
+			LetJob.Reset();
+			if (Got.Num() == N) { LetTo = MoveTemp(Got); if (bLetFirst) Let = LetTo; bLetFirst = false; }
+		}
+		// (no new picture, a camera that stalls: as it was)
+		if (Picture.Px && Picture.W * Picture.H > 0 && Picture.Px->Num() >= Picture.W * Picture.H && Picture.T != LetT && !LetJob.IsValid())
+		{
+			bLetFirst |= LetT == 0;
+			LetT = Picture.T;
+			// worked out on another thread (3 ms): the cloth follows it a frame later
+			TSharedPtr<FLetIn> In = MakeShared<FLetIn>();
+			In->Px = *Picture.Px; In->Picture = Picture; In->X = X; In->Mesh = LetMesh;
+			In->R = R; In->U = U; In->F = F; In->ShC = Body.ShC; In->Unit = Body.Unit();
+			static const int Id[2][3] = { { LM::LShoulder, LM::LElbow, LM::LWrist }, { LM::RShoulder, LM::RElbow, LM::RWrist } };
+			for (int s = 0; s < 2; s++)
+			{
+				for (int k = 0; k < 3; k++) In->Arm[s][k] = Body.J[Id[s][k]];
+				In->Arm[s][3] = (Body.J[s == 0 ? LM::LIndex : LM::RIndex] + Body.J[s == 0 ? LM::LPinky : LM::RPinky]) * 0.5f;
+			}
+			In->Sleeve = Spec.bTank ? 0.f : Spec.Sleeve;
+			LetJob = Async(EAsyncExecution::ThreadPool, [In]() { return LetOut(*In); });
+		}
+		// At rest it follows slowly, which hides the mask's own flicker; in a fast turn, where
+		// centimetres are missing at once, almost with the picture.
+		static const int Ends[8] = { LM::LShoulder, LM::RShoulder, LM::LElbow, LM::RElbow, LM::LWrist, LM::RWrist, LM::LHip, LM::RHip };
+		float Moved = 0.f;
+		for (int k = 0; k < 8; k++) { Moved = FMath::Max(Moved, V3::Distance(Body.J[Ends[k]], LetJ[k])); LetJ[k] = Body.J[Ends[k]]; }
+		const float V = Moved / FMath::Max(Dt, 1e-3f);
+		LetSpeed += (V - LetSpeed) * (1.f - FMath::Exp(-Dt / (V > LetSpeed ? 0.03f : 0.3f)));
+		const float T = FMath::Lerp(LetRest, LetMoving, Ramp(0.1f, 0.6f, LetSpeed));
+		const float Grow = 1.f - FMath::Exp(-Dt / T), Shrink = 1.f - FMath::Exp(-Dt / FMath::Max(T, 0.07f));
+		Shown.SetNumUninitialized(N, EAllowShrinking::No);
+		for (int i = 0; i < N; i++)
+		{
+			Let[i] += (LetTo[i] - Let[i]) * (LetTo[i].SizeSquared() > Let[i].SizeSquared() ? Grow : Shrink);
+			Shown[i] = X[i] + R * Let[i].X + U * Let[i].Y + F * Let[i].Z;
+		}
+	}
+
+	/**
+	 * The user's own shirt is seldom where the garment's cut puts it: it stands off the body, and
+	 * tracked shoulders and arms are a few centimetres out. Where the picture still shows it (or,
+	 * under a long sleeve, a bare arm) outside the garment, the nearest cloth is let out over it, and
+	 * the cloth around that evenly less. Only what is drawn moves: the simulation knows nothing of it.
+	 */
+	TArray<V3> FClothGarment::LetOut(const FLetIn& In)
+	{
+		const int N = In.X.Num();
+		TArray<V3> Out;
+		Out.Init(V3::ZeroVector, N);
+		const FPicture& Picture = In.Picture;
+		const int W = Picture.W, H = Picture.H;
+		const TArray<uint8>& Px = In.Px;
+		const TArray<int32>& EA = In.Mesh->EA; const TArray<int32>& EB = In.Mesh->EB; const TArray<float>& InvDeg = In.Mesh->InvDeg;
+		const V3 R = In.R, U = In.U, F = In.F;
+		TArray<V3> LetWant, LetA, LetB;
+		TArray<V2> LetUV, Pull;
+		TArray<uint8> Drawn;
+		TArray<int32> Near;
+		// ---- the garment as simulated, drawn into the picture
+		LetUV.SetNumUninitialized(N, EAllowShrinking::No);
+		for (int i = 0; i < N; i++)
+		{
+			V2 uv;
+			LetUV[i] = ProjectRows(Picture.Rows, In.X[i] - Picture.Shift, uv) ? V2(uv.X * W - 0.5f, uv.Y * H - 0.5f) : V2(-1e4f, -1e4f);
+		}
+		// a pixel right and a pixel down, in the body's coordinates, and its size at the body
+		const V3 Sight = Normalized(In.ShC - Picture.CamPos);
+		const V3 Dx = Normalized(ProjectOnPlane(V3(Picture.Rows[0].X, Picture.Rows[0].Y, Picture.Rows[0].Z), Sight));
+		const V3 Dy = Normalized(ProjectOnPlane(V3(Picture.Rows[1].X, Picture.Rows[1].Y, Picture.Rows[1].Z), Sight));
+		V2 P0, P1;
+		if (!ProjectRows(Picture.Rows, In.ShC, P0) || !ProjectRows(Picture.Rows, In.ShC + Dx * 0.1f, P1)) P1 = P0 + V2(0.1f, 0.f);
+		const float PxM = 0.1f / FMath::Max((P1.X - P0.X) * W, 1.f);
+		Drawn.Init(0, W * H);
+		const TArray<int32>& Tris = In.Mesh->Tris;
+		for (int t = 0; t + 2 < Tris.Num(); t += 3)
+		{
+			const V2 a = LetUV[Tris[t]], b = LetUV[Tris[t + 1]], c = LetUV[Tris[t + 2]];
+			if (FMath::Min3(a.X, b.X, c.X) < -1e3f) continue;
+			const int x0 = FMath::Max(FMath::CeilToInt(FMath::Min3(a.X, b.X, c.X)), 0), x1 = FMath::Min(FMath::FloorToInt(FMath::Max3(a.X, b.X, c.X)), W - 1);
+			const int y0 = FMath::Max(FMath::CeilToInt(FMath::Min3(a.Y, b.Y, c.Y)), 0), y1 = FMath::Min(FMath::FloorToInt(FMath::Max3(a.Y, b.Y, c.Y)), H - 1);
+			const float Ar = (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X), S = Ar < 0.f ? -1.f : 1.f;
+			for (int y = y0; y <= y1; y++)
+				for (int x = x0; x <= x1; x++)
+					if (S * ((b.X - a.X) * (y - a.Y) - (b.Y - a.Y) * (x - a.X)) >= 0.f && S * ((c.X - b.X) * (y - b.Y) - (c.Y - b.Y) * (x - b.X)) >= 0.f
+						&& S * ((a.X - c.X) * (y - c.Y) - (a.Y - c.Y) * (x - c.X)) >= 0.f) Drawn[y * W + x] = 1;
+		}
+		// ---- for every pixel the garment's nearest one (two passes over the picture)
+		Near.SetNumUninitialized(W * H, EAllowShrinking::No);
+		for (int i = 0; i < W * H; i++) Near[i] = Drawn[i] ? i : -1;
+		auto Try = [&](int x, int y, int xo, int yo)
+		{
+			if (xo < 0 || xo >= W || yo < 0 || yo >= H) return;
+			const int o = Near[yo * W + xo]; int& n = Near[y * W + x];
+			if (o < 0) return;
+			auto D2 = [&](int q) { const int dx = q % W - x, dy = q / W - y; return dx * dx + dy * dy; };
+			if (n < 0 || D2(o) < D2(n)) n = o;
+		};
+		for (int y = 0; y < H; y++)
+		{
+			for (int x = 0; x < W; x++) if (!Drawn[y * W + x]) { Try(x, y, x - 1, y); Try(x, y, x, y - 1); Try(x, y, x - 1, y - 1); Try(x, y, x + 1, y - 1); }
+			for (int x = W - 2; x >= 0; x--) if (!Drawn[y * W + x]) Try(x, y, x + 1, y);
+		}
+		for (int y = H - 1; y >= 0; y--)
+		{
+			for (int x = W - 1; x >= 0; x--) if (!Drawn[y * W + x]) { Try(x, y, x + 1, y); Try(x, y, x, y + 1); Try(x, y, x + 1, y + 1); Try(x, y, x - 1, y + 1); }
+			for (int x = 1; x < W; x++) if (!Drawn[y * W + x]) Try(x, y, x - 1, y);
+		}
+		// ---- the arms in the picture, as far as the sleeves should reach
+		V2 Arm[2][3]; float Len[2], Bone[2][2]; bool bArm[2];
+		for (int s = 0; s < 2; s++)
+		{
+			bArm[s] = In.Sleeve > 0.f;
+			const V3 S = In.Arm[s][0], E = In.Arm[s][1], Wr = In.Arm[s][2];
+			const float L1 = V3::Distance(S, E), L2 = V3::Distance(E, Wr), Cuff = FMath::Max(Clamp01(In.Sleeve) * (L1 + L2) - 0.02f, 0.f);
+			const V3 End = Cuff <= L1 ? LerpV(S, E, Cuff / FMath::Max(L1, 1e-4f)) : LerpV(E, Wr, (Cuff - L1) / FMath::Max(L2, 1e-4f));
+			const V3 P3[3] = { S, Cuff <= L1 ? LerpV(S, End, 0.5f) : E, End };
+			for (int k = 0; k < 2; k++) Bone[s][k] = V3::Distance(P3[k], P3[k + 1]);
+			for (int k = 0; k < 3; k++) { V2 uv; bArm[s] &= ProjectRows(Picture.Rows, P3[k] - Picture.Shift, uv); Arm[s][k] = V2(uv.X * W, uv.Y * H); }
+			// (with the forearm pointed at the camera the arm is behind its own hand: the skin seen there is the hand's)
+			if (Dot(Wr - E, Sight) < 0.f && (Arm[s][2] - Arm[s][1]).Size() * PxM < 0.6f * Bone[s][1]) bArm[s] = false;
+			Len[s] = 0.075f * In.Unit / PxM;
+		}
+		// (a hand is not for a cuff to cover, wherever it is held)
+		V2 Hand[2][2];
+		for (int s = 0; s < 2; s++)
+			for (int k = 0; k < 2; k++)
+			{
+				V2 uv;
+				const V3 Wr = In.Arm[s][2];
+				bArm[s] &= ProjectRows(Picture.Rows, Wr + (In.Arm[s][3] - Wr) * (k == 0 ? 0.f : 2.f) - Picture.Shift, uv);
+				Hand[s][k] = V2(uv.X * W, uv.Y * H);
+			}
+		auto OnArm = [&](int x, int y)
+		{
+			const V2 p(x + 0.5f, y + 0.5f);
+			for (int s = 0; s < 2; s++)
+			{
+				const V2 ab = Hand[s][1] - Hand[s][0];
+				const float t = Clamp01(V2::DotProduct(p - Hand[s][0], ab) / FMath::Max(ab.SizeSquared(), 1e-3f));
+				if (bArm[s] && (p - Hand[s][0] - ab * t).SizeSquared() < Len[s] * Len[s]) return false;
+			}
+			for (int s = 0; s < 2; s++)
+				for (int k = 0; bArm[s] && k < 2; k++)
+				{
+					const V2 a = Arm[s][k], ab = Arm[s][k + 1] - a;
+					const float t = V2::DotProduct(p - a, ab) / FMath::Max(ab.SizeSquared(), 1e-3f);
+					if (t < 0.f && k == 0) continue;
+					if (t > 1.f && k == 1) continue;         // past the cuff: the hand's
+					// (a bent elbow is tracked up to 10 cm inside its outer edge)
+					const float Reach2 = Len[s] * (1.f + 0.47f * (k == 0 ? Clamp01(t) : 1.f - Clamp01(t)));
+					if ((p - a - ab * Clamp01(t)).SizeSquared() < Reach2 * Reach2) return true;
+				}
+			return false;
+		};
+		// ---- what still shows, as a pull on the garment's nearest edge
+		Pull.Init(V2::ZeroVector, W * H);
+		const int Far = FMath::CeilToInt(MaxLet / PxM), Reach = 2;
+		const float More = 1.5f + 0.004f / PxM;                 // a little past its edge: the mask's is not exact
+		int Any = 0;
+		for (int y = 1; y < H - 1; y++)
+			for (int x = 1; x < W - 1; x++)
+			{
+				const int i = y * W + x;
+				const uint8 v = Px[i];
+				if (Drawn[i] || Near[i] < 0 || v < 128) continue;
+				const bool bWorn = v < 158;
+				if (!bWorn && (v < 228 || !OnArm(x, y))) continue;
+				if (bWorn && (Px[i - 1] < 128 || Px[i + 1] < 128) && (Px[i - 1] > 175 || Px[i + 1] > 175)) continue;   // the blurred edge between skin and the room
+				const int nx = Near[i] % W, ny = Near[i] / W;
+				V2 d(float(x - nx), float(y - ny));
+				const float L = d.Size();
+				if (L > 2.f * Far) continue;
+				d *= FMath::Min(L + More, float(Far)) / L;
+				for (int oy = FMath::Max(ny - Reach, 0); oy <= FMath::Min(ny + Reach, H - 1); oy++)
+					for (int ox = FMath::Max(nx - Reach, 0); ox <= FMath::Min(nx + Reach, W - 1); ox++)
+						if (V2& p = Pull[oy * W + ox]; d.SizeSquared() > p.SizeSquared()) p = d;
+				Any++;
+			}
+		// ---- on the cloth: held there, easing off over the cloth around
+		LetWant.Init(V3::ZeroVector, N);
+		if (Any > 0)
+		{
+			for (int i = 0; i < N; i++)
+			{
+				const int x = FMath::RoundToInt(LetUV[i].X), y = FMath::RoundToInt(LetUV[i].Y);
+				if (x < 0 || y < 0 || x >= W || y >= H) continue;
+				const V2 p = Pull[y * W + x];
+				if (p.X != 0.f || p.Y != 0.f) LetWant[i] = (Dx * p.X + Dy * p.Y) * PxM;
+			}
+			auto Spread = [&](TArray<V3>& To, const TArray<V3>& Hold)
+			{
+				To = Hold;
+				for (int It = 0; It < 14; It++)
+				{
+					LetB.Init(V3::ZeroVector, N);
+					for (int k = 0; k < EA.Num(); k++) { LetB[EA[k]] += To[EB[k]]; LetB[EB[k]] += To[EA[k]]; }
+					for (int i = 0; i < N; i++)
+					{
+						const V3 Avg = LetB[i] * (InvDeg[i] * 0.97f);
+						To[i] = Hold[i].IsZero() ? Avg : LerpU(Avg, Hold[i], 0.5f);
+					}
+				}
+			};
+			Spread(LetA, LetWant);
+			// (evening it out takes some of it back where it is needed: asked for again, once)
+			TArray<V3> Again;
+			Again.SetNumUninitialized(N);
+			for (int i = 0; i < N; i++) Again[i] = LetWant[i].IsZero() ? LetWant[i] : LetWant[i] * 2.f - LetA[i];
+			LetWant = Again;
+			Spread(LetA, LetWant);
+			// Cloth hangs from where it stands out furthest: below the hem of the user's own shirt it
+			// does not turn back in to the hips, which made a step in the garment's side.
+			TArray<float> Side;
+			Side.SetNumUninitialized(N);
+			for (int i = 0; i < N; i++) Side[i] = Dot(LetA[i], Dx);
+			const TArray<float>& Torso = In.Mesh->Torso;
+			for (int It = 0; It < 24; It++)
+				for (int k = 0; k < EA.Num(); k++)
+				{
+					int a = EA[k], b = EB[k];
+					const V3 E = In.X[a] - In.X[b];
+					float Up = Dot(E, U);
+					if (Up < 0.f) { Swap(a, b); Up = -Up; }                    // a above b
+					if (Up * Up < 0.5f * E.SizeSquared()) continue;
+					const float s = Side[a] * 0.985f * FMath::Min(Torso[a], Torso[b]);
+					if (FMath::Abs(s) > FMath::Abs(Side[b])) Side[b] = s;
+				}
+			for (int i = 0; i < N; i++) LetA[i] += Dx * (Side[i] - Dot(LetA[i], Dx));
+			for (int It = 0; It < 3; It++)
+			{
+				LetB.Init(V3::ZeroVector, N);
+				for (int k = 0; k < EA.Num(); k++) { LetB[EA[k]] += LetA[EB[k]]; LetB[EB[k]] += LetA[EA[k]]; }
+				for (int i = 0; i < N; i++) if (Torso[i] > 0.5f) LetA[i] = LerpU(LetA[i], LetB[i] * InvDeg[i], 0.5f);
+			}
+			for (int i = 0; i < N; i++)
+			{
+				V3 D = LetA[i];
+				const float Most = MaxLet * In.Mesh->Give[i];
+				if (D.SizeSquared() > Most * Most) D = Normalized(D) * Most;
+				Out[i] = V3(Dot(D, R), Dot(D, U), Dot(D, F));
+			}
+		}
+		return Out;
 	}
 
 	void FClothGarment::UpdateRenderMesh()
 	{
 		// normals on the welded mesh, so UV seams don't show in the shading
-		GarmentMesher::Normals(X, Data->Tris, SimN);
+		GarmentMesher::Normals(Shown, Data->Tris, SimN);
 		const TArray<int32>& ToSim = Data->RenderToSim;
 		Shade();
 		for (int r = 0; r < ToSim.Num(); r++)
 		{
 			const int i = ToSim[r];
-			BodySection.Pos[r] = X[i]; BodySection.Nrm[r] = SimN[i];
+			BodySection.Pos[r] = Shown[i]; BodySection.Nrm[r] = SimN[i];
 			BodySection.Col[r] = FColor(uint8(Ao[i] * 255.f + 0.5f), uint8(EdgeDist[i] * 255.f + 0.5f), 255, 255);
 		}
 		Tangents(BodySection);
@@ -607,7 +869,7 @@ namespace ReflectAR
 		{
 			const FGarmentMeshData::FRibVert& V = Data->RibVerts[r];
 			const V3 n = Normalized(LerpU(SimN[V.A], SimN[V.B], V.T));
-			RibSection.Pos[r] = LerpU(X[V.A], X[V.B], V.T) + n * Lift;
+			RibSection.Pos[r] = LerpU(Shown[V.A], Shown[V.B], V.T) + n * Lift;
 			RibSection.Nrm[r] = n;
 		}
 		if (RibSection.Tris.Num() > 0) Tangents(RibSection);
@@ -620,19 +882,19 @@ namespace ReflectAR
 	 */
 	void FClothGarment::Shade()
 	{
-		const int N = X.Num();
+		const int N = Shown.Num();
 		if (Lap.Num() != N || Ao.Num() != N || InvDeg.Num() != N) return;
 		for (V3& l : Lap) l = V3::ZeroVector;
 		for (int k = 0; k < EA.Num(); k++)
 		{
-			const V3 D = X[EB[k]] - X[EA[k]];
+			const V3 D = Shown[EB[k]] - Shown[EA[k]];
 			Lap[EA[k]] += D; Lap[EB[k]] -= D;
 		}
 		const float InvEdge = 1.f / FMath::Max(MeanEdge, 1e-3f);
 		constexpr float Reach = 0.12f;
 		for (int i = 0; i < N; i++)
 		{
-			const V3 P = X[i], Nn = SimN[i];
+			const V3 P = Shown[i], Nn = SimN[i];
 			float A = 1.f - FMath::Clamp(Dot(Lap[i], Nn) * InvDeg[i] * InvEdge * 1.6f, -0.06f, 0.35f);
 			auto Occlude = [&](const FCapsuleB& C)
 			{

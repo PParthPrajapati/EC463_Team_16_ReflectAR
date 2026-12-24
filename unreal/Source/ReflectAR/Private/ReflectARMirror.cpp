@@ -615,6 +615,19 @@ void AReflectARMirror::Tick(float Dt)
 		// cloth has to fall along the real vertical, not along the glass.
 		const float Lean = F.IsValid() ? FMath::DegreesToRadians(F->Screen.LeanBackDeg) : 0.f;
 		G.Sim->Fall = V3(0.f, -FMath::Cos(Lean), FMath::Sin(Lean));
+		// what the camera sees of the user's own clothes, for the garment to cover
+		G.Sim->Picture.Px = nullptr;
+		if (bTracked && F->bParts && F->Cam.Valid() && Tracking->Mask() && NowT - Tracking->MaskCaptureTime < 0.3)
+		{
+			FPicture& Pic = G.Sim->Picture;
+			Pic.Px = &Tracking->MaskBytes; Pic.W = Tracking->MaskW; Pic.H = Tracking->MaskH; Pic.T = Tracking->MaskCaptureTime;
+			MaskRows(F->Cam, Pic.Rows);
+			Pic.CamPos = CamPosBody(F->Cam);
+			V3 Was[LM::Count];
+			Tracking->PoseAt(Tracking->MaskCaptureTime, Was);
+			Pic.Shift = V3::ZeroVector;
+			for (int i : { LM::LShoulder, LM::RShoulder, LM::LHip, LM::RHip }) Pic.Shift += (Tracking->Joints[i] - Was[i]) * 0.25f;
+		}
 		G.Sim->Step(Dt, NowT);
 		if (G.Sim->HasMesh()) { UploadGarment(G); ApplyMaterials(G, Visible); }
 	}
