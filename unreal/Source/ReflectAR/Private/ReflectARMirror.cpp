@@ -622,9 +622,10 @@ void AReflectARMirror::Tick(float Dt)
 		// cloth has to fall along the real vertical, not along the glass.
 		const float Lean = F.IsValid() ? FMath::DegreesToRadians(F->Screen.LeanBackDeg) : 0.f;
 		G.Sim->Fall = V3(0.f, -FMath::Cos(Lean), FMath::Sin(Lean));
-		// what the camera sees of the user's own clothes, for the garment to cover
+		// what the camera sees of the user's own clothes, for the garment to cover (in the camera's picture
+		// only: seen from the user's eyes, in the mirror, the same places are not where the garment ends)
 		G.Sim->Picture.Px = nullptr;
-		if (bTracked && F->bParts && F->Cam.Valid() && Tracking->Mask() && NowT - Tracking->MaskCaptureTime < 0.3)
+		if (Mode == EMirrorViewMode::CameraFeed && bTracked && F->bParts && F->Cam.Valid() && Tracking->Mask() && NowT - Tracking->MaskCaptureTime < 0.3)
 		{
 			FPicture& Pic = G.Sim->Picture;
 			Pic.Px = &Tracking->MaskBytes; Pic.W = Tracking->MaskW; Pic.H = Tracking->MaskH; Pic.T = Tracking->MaskCaptureTime;
@@ -684,7 +685,10 @@ FString AReflectARMirror::LatencyLine() const
 void AReflectARMirror::UpdateProxy(bool bOn, bool bMaskOn)
 {
 	const FGarmentSpec& Sp = GarmentCatalog()[Current];
-	Proxy.Update(Rig, bOn, Sp.bTank ? 0.f : Sp.Sleeve, bMaskOn ? MaskJoints : nullptr, Garments[Current].Sim.Get(), Tracking->Latest.IsValid() && Tracking->Latest->bParts);
+	// The parts are told apart from the camera's place. The mirror is drawn from the user's eyes, where a
+	// hand put in front of everything bites into its own cuff.
+	const bool bParts = Mode == EMirrorViewMode::CameraFeed && Tracking->Latest.IsValid() && Tracking->Latest->bParts;
+	Proxy.Update(Rig, bOn, Sp.bTank ? 0.f : Sp.Sleeve, bMaskOn ? MaskJoints : nullptr, Garments[Current].Sim.Get(), bParts);
 	ProxyMesh->SetVisibility(Proxy.bVisible);
 	if (!Proxy.bVisible) return;
 	TArray<FVector>& V = GUpload.V; TArray<FVector>& N = GUpload.N; TArray<FProcMeshTangent>& T = GUpload.T;
