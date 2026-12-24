@@ -63,7 +63,7 @@ namespace ReflectAR
 			{
 				const int j = Arm[s][k];
 				if (Vis[j] < 0.5f) continue;                 // not seen: it may well be behind the body
-				const float r = (k == 0 ? 0.043f : 0.036f) * u + 0.012f;   // the limb's own thickness, and the cloth on it
+				const float r = (k == 0 ? 0.043f : 0.036f) * u + 0.012f + 0.025f * u;   // the limb's own thickness, the cloth on it, and the garment under it
 				const V3 To = Normalized(CamPos - J[j]);
 				float Move = 0.f;
 				while (Move < 0.25f && Inside(J[j] + To * Move, r)) Move += 0.005f;
