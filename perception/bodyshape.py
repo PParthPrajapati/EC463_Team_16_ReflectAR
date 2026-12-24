@@ -20,9 +20,10 @@ belly, a chest or a flat stomach are in it as they are, not as a deeper oval. An
 shoulders: at SH_X of the way from the neck out to each shoulder joint, how high the silhouette
 rises above the line through the shoulder joints, which is the slope of the shoulders.
 
-Samples are only taken while the user faces the camera, and are averaged over a couple of seconds
-per level. Without a depth camera there is nothing to measure and the renderer falls back to the
-silhouette of the person mask.
+Samples are only taken while the user faces the camera. Each value is the plain mean of its first
+samples and then a slow average (time_constant_s): one frame's reading is off by a third, and the
+renderer re-cuts the garment whenever the build seems to change. Without a depth camera there is
+nothing to measure and the renderer falls back to the silhouette of the person mask.
 """
 import numpy as np
 
@@ -53,7 +54,7 @@ def _mean(v):
 
 class BodyShape:
     def __init__(self, cfg=None):
-        c = {"time_constant_s": 1.5, "max_turn": 0.3, "min_samples": 12, "half_span_m": 0.42,
+        c = {"time_constant_s": 10.0, "new_person_s": 3.0, "max_turn": 0.3, "min_samples": 12, "half_span_m": 0.42,
              "edge_jump_m": 0.10, "crease_m": 0.012, "width_m": [0.09, 0.34], "depth_m": [0.055, 0.26], "arm_radius_m": 0.045}
         c.update(cfg or {})
         self.c = c
@@ -61,12 +62,19 @@ class BodyShape:
 
     def reset(self):
         n = len(LEVELS)
-        self.a, self.d, self.n = np.zeros(n), np.zeros(n), np.zeros(n, int)
+        self.a, self.d = np.zeros(n), np.zeros(n)
+        self.n, self.dn = np.zeros(n, int), np.zeros(n, int)
         R, C = len(GRID_T), len(GRID_S)
         self.ga, self.gan = np.zeros(R), np.zeros(R, int)             # half-span of each row's columns
         self.gz, self.gn = np.zeros((R, C)), np.zeros((R, C), int)    # forward offsets (m)
         self.sh, self.shn = np.zeros(len(SH_X)), np.zeros(len(SH_X), int)
         self.last_t = None
+        self.odd_s = 0.0                                  # how long most levels have disagreed with the build so far
+
+    @staticmethod
+    def _rate(rate, n):
+        """Weight of a value's next sample after n of them: their mean until the slow average takes over."""
+        return max(rate, 1.0 / (n + 1))
 
     # ------------------------------------------------------------------ one line
     def _edge(self, x, z, z0, sign):
@@ -227,7 +235,7 @@ class BodyShape:
                 x, z0 = self._metres(s / f, z)
                 a = self._width(x, z, z0, self._arms(uv, P_c, centre, unit, across, f)) if x is not None else None
                 if a is not None and not (self.gan[k] > 15 and abs(a - self.ga[k]) > 0.25 * self.ga[k]):
-                    self.ga[k] = a if self.gan[k] == 0 else self.ga[k] + rate * (a - self.ga[k])
+                    self.ga[k] += self._rate(rate, self.gan[k]) * (a - self.ga[k])
                     self.gan[k] += 1
                 if self.gan[k] > 0:
                     carried = self.ga[k]
@@ -247,12 +255,12 @@ class BodyShape:
                 v = _mean(sides)
                 if self.gn[k, j] > 15 and abs(v - self.gz[k, j]) > 0.04:
                     continue                              # a hand, a bag, a phone held in front
-                self.gz[k, j] = v if self.gn[k, j] == 0 else self.gz[k, j] + rate * (v - self.gz[k, j])
+                self.gz[k, j] += self._rate(rate, self.gn[k, j]) * (v - self.gz[k, j])
                 self.gn[k, j] += 1
         tops = self._shoulder_tops(sample_line, hip_px, axis, across, 0.5 * float(np.hypot(*(uv[L_SHOULDER] - uv[R_SHOULDER]))), torso_m, float(sh[2]))
         for j, v in enumerate(tops):
             if np.isfinite(v):
-                self.sh[j] = v if self.shn[j] == 0 else self.sh[j] + rate * (v - self.sh[j])
+                self.sh[j] += self._rate(rate, self.shn[j]) * (v - self.sh[j])
                 self.shn[j] += 1
 
     # ------------------------------------------------------------------ frame
@@ -279,25 +287,35 @@ class BodyShape:
         half = c["half_span_m"] * px_per_m
         n = int(np.clip(2 * half, 40, 400))
         s = np.linspace(-half, half, n)
-        rate = 1.0 if self.last_t is None else 1.0 - np.exp(-min(t - self.last_t, 0.5) / c["time_constant_s"])
+        dt = 0.0 if self.last_t is None else min(t - self.last_t, 0.5)
+        rate = 1.0 - np.exp(-dt / c["time_constant_s"])
         self.last_t = t
         # the lines across the torso, for the levels and for the mould's rows, in one call to the sampler
         cs = [hip_px + axis * lv for lv in LEVELS + tuple(t for t in GRID_T if t <= GRID_EDGE_T)]
         zs = np.asarray(sample_line(np.concatenate([cc[0] + across[0] * s for cc in cs]),
                                     np.concatenate([cc[1] + across[1] * s for cc in cs])), float).reshape(len(cs), n)
+        seen = odd = 0
         for k, lv in enumerate(LEVELS):
             centre = hip_px + axis * lv
             z = zs[k]
             a, d = self._level(s / f, z, self._arms(uv, P_c, centre, axis / np.hypot(*axis), across, f))
             if a is None:
                 continue
-            first = self.n[k] == 0
-            if not first and self.n[k] > 15 and abs(a - self.a[k]) > 0.25 * self.a[k]:
+            seen += 1
+            if self.n[k] > 15 and abs(a - self.a[k]) > 0.25 * self.a[k]:
+                odd += 1
                 continue                                  # a bag, an elbow out, someone walking past
-            self.a[k] = a if first else self.a[k] + rate * (a - self.a[k])
+            self.a[k] += self._rate(rate, self.n[k]) * (a - self.a[k])
             if d is not None:
-                self.d[k] = d if self.d[k] == 0 else self.d[k] + rate * (d - self.d[k])
+                self.d[k] += self._rate(rate, self.dn[k]) * (d - self.d[k])
+                self.dn[k] += 1
             self.n[k] += 1
+        # most of the torso has not fitted for a while: someone else has stepped in, so start again
+        if seen >= 3:
+            self.odd_s = max(self.odd_s + (dt if 2 * odd >= seen else -dt), 0.0)
+        if self.odd_s > c["new_person_s"]:
+            self.reset()
+            return self.message()
         self._update_mould(sample_line, hip_px, axis, across, s, f, rate, uv, P_c, fx, fy, zs[len(LEVELS):])
         return self.message()
 
@@ -306,16 +324,16 @@ class BodyShape:
         columns, gz, how far the front stands forward of the joints' plane (m, row by row), and sh,
         the shoulder tops (m above the shoulder joints). 0 where not measured (yet)."""
         m = self.c["min_samples"]
-        ok = self.n >= m
+        ok, dok = self.n >= m, self.dn >= m
         gok = self.gn >= m
-        return {"a": np.where(ok, self.a, 0).round(4).tolist(), "d": np.where(ok, self.d, 0).round(4).tolist(),
+        return {"a": np.where(ok, self.a, 0).round(4).tolist(), "d": np.where(dok, self.d, 0).round(4).tolist(),
                 "ga": np.where(gok[:, 0], self.ga, 0).round(4).tolist(),
                 "gz": np.where(gok, self.gz, 0).round(4).ravel().tolist(),
                 "sh": np.where(self.shn >= m, self.sh, 0).round(4).tolist()}
 
     def hip_offset(self, hip_half_m, default):
         """Depth from the body's surface at the hip joints back to their centre, once measured."""
-        if self.n[1] < self.c["min_samples"] or self.d[1] <= 0 or self.a[1] <= 0:
+        if self.dn[1] < self.c["min_samples"] or self.d[1] <= 0 or self.a[1] <= 0:
             return default
         off = self.d[1] * np.sqrt(max(1.0 - (hip_half_m / self.a[1]) ** 2, 0.25))
         return float(np.clip(off, default - 0.04, default + 0.07))

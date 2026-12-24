@@ -105,8 +105,9 @@
     "blend_tc_s": 0.015
   },
   "shape": {
-    "_note": "The user's build, measured from the depth camera (bodyshape.py): torso half-width and half-depth at six heights, a 16 x 5 mould of the torso's front and the shoulder tops, averaged over time_constant_s while they face the camera (max_turn: shoulder depth difference / shoulder width). Garments are cut to it. Needs a RealSense; with a webcam the renderer uses the person mask's silhouette instead.",
-    "time_constant_s": 1.5,
+    "_note": "The user's build, measured from the depth camera (bodyshape.py): torso half-width and half-depth at six heights, a 16 x 5 mould of the torso's front and the shoulder tops, averaged while they face the camera (max_turn: shoulder depth difference / shoulder width): the mean of all samples at first, then over time_constant_s. Measured afresh when most of the torso has not fitted the build so far for new_person_s. Garments are cut to it. Needs a RealSense; with a webcam the renderer uses the person mask's silhouette instead.",
+    "time_constant_s": 10.0,
+    "new_person_s": 3.0,
     "max_turn": 0.3,
     "min_samples": 12
   },
