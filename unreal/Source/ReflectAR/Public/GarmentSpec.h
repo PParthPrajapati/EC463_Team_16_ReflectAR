@@ -53,6 +53,7 @@ namespace ReflectAR
 		bool bCuffBand = false;           // gathered cuffs at the wrist (long sleeves)
 		float AssetEase = 0.6f;           // share of an authored mesh's room off the body that is kept (1 = as authored, relaxed)
 		float Slack = 0.02f;              // extra fabric between where the garment is held: what bunches into folds
+		int Iron = 0;                     // rounds of pressing: takes creases authored into the yoke and collar out of an asset
 
 		// ---- ribbed knit bands, drawn as a second layer on the cloth (widths in m, 0 = none)
 		float RibCollar = 0.f, RibHem = 0.f, RibCuff = 0.f;

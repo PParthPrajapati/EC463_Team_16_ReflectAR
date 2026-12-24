@@ -22,7 +22,7 @@ namespace ReflectAR
 				g.ColorA = C(TEXT("8D9199")); g.Pattern = EPattern::Knit; g.Sleeve = 0.98f; g.Hem = -0.1f;
 				g.Ease = 0.045f; g.SleeveEase = 0.028f; g.Fit = 1.f; g.HemBand = 1.f; g.bCuffBand = true; g.Slack = 0.05f;
 				g.RibCollar = 0.024f; g.RibHem = 0.06f; g.RibCuff = 0.06f;
-				g.Compress = 1e-5f; g.Bend = 1.6e-5f; g.Damping = 0.08f; g.Density = 1.15f; g.Smooth = 0.08f; g.Bump = 0.8f; g.Tile = 0.16f; g.Sheen = 0.4f; g.Heather = 0.85f; g.Fold = 0.8f; });
+				g.Compress = 1e-5f; g.Bend = 1.6e-5f; g.Damping = 0.08f; g.Density = 1.15f; g.Smooth = 0.08f; g.Bump = 0.8f; g.Tile = 0.16f; g.Sheen = 0.4f; g.Heather = 0.85f; g.Fold = 0.8f; g.Iron = 60; });
 			Add([](FGarmentSpec& g) { g.Name = TEXT("Satin Blouse"); g.Asset = TEXT("satin_blouse"); g.Detail = TEXT("Fluid drape  ·  washed silk satin");
 				g.ColorA = C(TEXT("6E1F33")); g.Pattern = EPattern::Solid; g.Sleeve = 0.95f; g.Hem = -0.2f; g.Neck = ENeckline::VNeck;
 				g.Ease = 0.04f; g.SleeveEase = 0.022f; g.CuffFlare = 0.012f; g.Fit = 1.f; g.Drape = 1.3f; g.Slack = 0.06f;

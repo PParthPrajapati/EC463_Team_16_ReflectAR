@@ -146,7 +146,42 @@ namespace ReflectAR
 		}
 	}
 
-	TSharedPtr<FGarmentMeshData> FitGarmentAsset(const FGarmentAsset& A, const FRestSkeleton& S, float Ease)
+	/**
+	 * Presses folds out of the collar, yoke and sleeve heads. A garment is authored as it hung on the
+	 * reference body, and a crease it had there is cut into it for good. Smoothing and its reverse by
+	 * turns (Taubin) takes out what is narrow and leaves the shape and size as they are.
+	 */
+	static void Iron(FGarmentMeshData& D, const TArray<int32>& Tris, float L, int Rounds)
+	{
+		const int N = D.Rest.Num();
+		TMap<uint64, int32> Uses;
+		for (int t = 0; t + 2 < Tris.Num(); t += 3)
+			for (int e = 0; e < 3; e++)
+			{
+				const uint32 a = Tris[t + e], b = Tris[t + (e + 1) % 3];
+				Uses.FindOrAdd((uint64(FMath::Min(a, b)) << 32) | FMath::Max(a, b))++;
+			}
+		TArray<bool> Rim;                            // the collar's edge is evened along itself only
+		Rim.Init(false, N);
+		for (const auto& E : Uses) if (E.Value == 1) Rim[int32(E.Key >> 32)] = Rim[int32(E.Key & 0xffffffffu)] = true;
+		TArray<V3> Sum; TArray<float> Num, W;
+		W.SetNumUninitialized(N);
+		for (int i = 0; i < N; i++) W[i] = Ramp(0.55f, 0.75f, D.Rest[i].Y / L);
+		for (int It = 0; It < 2 * Rounds; It++)
+		{
+			Sum.Init(V3::ZeroVector, N); Num.Init(0.f, N);
+			for (const auto& E : Uses)
+			{
+				const int32 a = int32(E.Key >> 32), b = int32(E.Key & 0xffffffffu);
+				if (!Rim[a] || E.Value == 1) { Sum[a] += D.Rest[b]; Num[a] += 1.f; }
+				if (!Rim[b] || E.Value == 1) { Sum[b] += D.Rest[a]; Num[b] += 1.f; }
+			}
+			const float K = It % 2 == 0 ? 0.6f : -0.62f;
+			for (int i = 0; i < N; i++) if (Num[i] > 0.f) D.Rest[i] += (Sum[i] / Num[i] - D.Rest[i]) * (K * W[i]);
+		}
+	}
+
+	TSharedPtr<FGarmentMeshData> FitGarmentAsset(const FGarmentAsset& A, const FRestSkeleton& S, float Ease, int IronRounds)
 	{
 		TSharedPtr<FGarmentMeshData> Out = MakeShared<FGarmentMeshData>();
 		FGarmentMeshData& D = *Out;
@@ -238,6 +273,7 @@ namespace ReflectAR
 			D.Rest[i].Y += Slope * Ramp(0.62f, 1.f, t) * (1.f - Ramp(Ref.L + 0.08f, Ref.L + 0.16f, p.Y));
 		}
 
+		if (IronRounds > 0) Iron(D, A.Tris, S.L, IronRounds);
 		D.Tris = A.Tris;
 		D.RenderToSim = A.RenderToSim; D.UV = A.UV; D.RenderTris = A.RenderTris;
 		GarmentMesher::Normals(D.Rest, D.Tris, D.RestN);

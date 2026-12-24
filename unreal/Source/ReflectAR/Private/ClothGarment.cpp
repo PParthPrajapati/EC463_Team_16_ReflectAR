@@ -89,7 +89,7 @@ namespace ReflectAR
 		// detail relative to the body, capped: solver cost grows with the vertex count
 		const float Cell = GarmentMesher::DefaultCell * FMath::Max(Skel.u, 0.8f);
 		TSharedPtr<FGarmentMeshData> D;
-		if (Asset.IsValid()) D = FitGarmentAsset(*Asset, Skel, S.AssetEase);
+		if (Asset.IsValid()) D = FitGarmentAsset(*Asset, Skel, S.AssetEase, S.Iron);
 		else
 		{
 			D = GarmentMesher::Build(Skel, S, Cell);
