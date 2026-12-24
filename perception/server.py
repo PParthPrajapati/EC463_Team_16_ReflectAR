@@ -52,6 +52,7 @@ class HandWorker:
         self.hands = hands
         self.cond = threading.Condition()
         self.job = None
+        self.asked = 0                               # counts up when the hands go down: older results are void
         self.fists, self.ms = {}, 0.0
         threading.Thread(target=self._loop, daemon=True).start()
 
@@ -63,18 +64,24 @@ class HandWorker:
                 self.cond.notify()
             else:
                 self.job, self.fists = None, {}
+                self.asked += 1
             return {s: v for s, v in self.fists.items() if s in rois}
 
     def _loop(self):
         while True:
             with self.cond:
                 self.cond.wait_for(lambda: self.job is not None)
-                (bgr, rois), self.job = self.job, None
+                (bgr, rois), self.job, asked = self.job, None, self.asked
             t0 = time.perf_counter()
-            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-            fists = {side: is_fist(self.hands(rgb, roi)) for side, roi in rois.items()}
+            try:
+                rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+                fists = {side: is_fist(self.hands(rgb, roi)) for side, roi in rois.items()}
+            except Exception as e:                   # a hand half out of the picture: no fist, and carry on
+                print(f"[hands] {type(e).__name__}: {e}", flush=True)
+                fists = {}
             with self.cond:
-                self.fists = fists
+                if asked == self.asked:
+                    self.fists = fists
             self.ms = 0.9 * self.ms + 0.1 * (time.perf_counter() - t0) * 1000
 
 
@@ -135,7 +142,7 @@ class Tracker:
         self.fists = {}
         cue = skeleton_distance(res["uv"], res["world"], res["vis"], self.K) if res else None
         if cue is None:
-            self._lost(stamp)
+            self.lost(stamp)
             return
         uv, world, vis = res["uv"], res["world"], res["vis"]
         samples = [self.depth.sample(*uv[i], self.W, self.H) for i in TORSO if vis[i] > 0.5]
@@ -208,7 +215,7 @@ class Tracker:
         msg["fist_hand"] = gest.fist_side or ""
         msg["swipe_progress"] = round(gest.swipe_progress, 3)
 
-    def _lost(self, stamp):
+    def lost(self, stamp):
         self.range(None)
         self.gest.reset()
         if stamp - self.last_seen > LOST_S:
@@ -292,8 +299,18 @@ def main():
     idle_fps = comp.get("idle_pose_fps", 6.0)
 
     fps, pose_ms, t_log, t_snap, t_tilt, last_run, last_dbg = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, ""
+    stalled = False
     while True:
+        last_seq = seq
         frame, stamp, seq = cam.read(seq)
+        if seq == last_seq:                          # no new frame in a second: the old one is not a person
+            if not stalled:
+                print("[cam] no new frames: showing nobody until it is back", flush=True)
+                stalled = True
+            tracker.lost(time.time())
+            net.push(tracker.message(time.time(), seq))
+            continue
+        stalled = False
         # nobody in view for a while: only look for a person a few times a second
         if stamp - tracker.last_seen > IDLE_S and stamp - last_run < 1.0 / idle_fps:
             continue

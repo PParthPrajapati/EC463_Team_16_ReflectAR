@@ -83,7 +83,11 @@ class Streamer:
                 msg, img, mask, conns = self.json_msg, self.image, self.mask, dict(self.conns)
                 self.json_msg, self.image, self.mask = None, None, None
             msg["t_send"] = time.time()
-            body = json.dumps(msg, separators=(",", ":")).encode()
+            try:                                     # one bad value must not end this thread, and the show
+                body = json.dumps(msg, separators=(",", ":"), allow_nan=False).encode()
+            except (TypeError, ValueError) as e:
+                print(f"[net] frame {msg.get('seq')} not sent: {e}", flush=True)
+                continue
             packets = [b"J" + struct.pack(">I", len(body)) + body]
             if mask is not None:
                 t_m, m = mask
@@ -107,6 +111,7 @@ class Streamer:
                     with self.lock:
                         if self.conns.get(port, (None,))[0] is conn:
                             del self.conns[port]
+                    conn.close()
             if self.lat_log and "lat" in msg:
                 L = msg["lat"]
                 self.lat_log.write(f"{msg['seq']},{int(msg['tracked'])},{L['exposure']:.6f},{L['arrive']:.6f},"
