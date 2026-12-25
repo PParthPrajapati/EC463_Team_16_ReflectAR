@@ -258,11 +258,12 @@ namespace ReflectAR
 			for (int s = 0; s < 2; s++)
 			{
 				// what the camera sees of a hand has nothing in front of it
-				Parts[Hands + s].Push = Parts[Thumbs + s].Push = -0.03f * u;
-				Parts[Exposed + 2 * s].Push = Parts[Exposed + 2 * s + 1].Push = 0.f;
+				Parts[Hands + s].Push = Parts[Thumbs + s].Push = (Sleeve > 0.9f ? -0.08f : -0.12f) * u;
+				// nor of a bare arm: held against the body, a forearm sank into the front of the garment
+				Parts[Exposed + 2 * s].Push = Parts[Exposed + 2 * s + 1].Push = -0.12f * u;
 				// (but it comes out of its sleeve: with the elbow bent the shell reached back over the cuff
 				// and bit pieces out of its edge)
-				Parts[Exposed + 2 * s].PushStart = 0.06f * u;
+				Parts[Exposed + 2 * s].PushStart = 0.14f * u;
 			}
 		}
 		if (Cover.Num() > MaxCover) Cover.SetNum(MaxCover);
