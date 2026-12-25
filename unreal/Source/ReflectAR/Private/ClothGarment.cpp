@@ -604,6 +604,22 @@ namespace ReflectAR
 				if (M > 0.02f)                                   // the yoke is sewn on: nothing to collide
 				{
 					V3 Nrm;
+					// The front and back hang between the body and the arms. An arm the tracker moved through
+					// them in one step, as in a turn, had pushed the cloth out on its far side, and a hem
+					// stayed hooked over the arm until that was next raised: cloth beyond an arm's middle,
+					// seen from the body, is led back past it before the arm pushes.
+					for (int c = 6; ArmW[i] < 0.1f && c < 10; c++)
+					{
+						const FCapsuleB& Cap = Colliders[c];
+						const V3 Ax = Cap.b - Cap.a, On = Cap.Closest(P);
+						if ((P - On).SizeSquared() > FMath::Square(3.f * Cap.r) || (c < 8 && Dot(On - Cap.a, Ax) < 0.3f * Ax.SizeSquared())) continue;   // (at the shoulder the two are one)
+						const V3 From = Body.HipC + Body.Up * FMath::Clamp(Dot(On - Body.HipC, Body.Up), 0.f, Body.TorsoLen);
+						const V3 Away = ProjectOnPlane(On - From, Normalized(Ax));
+						const float Al = Away.Size();
+						if (Al < 0.08f * Unit) continue;             // an arm held out sideways has no far side
+						const float Past = Dot(P - On, Away) / Al;
+						if (Past > 0.f) { const V3 Back = Away * (FMath::Min(Past, 0.005f * Unit) / Al); P -= Back; Prev[i] -= Back; }
+					}
 					for (int c = FirstLimb; c < NC; c++)
 					{
 						if ((ColCenter[c] - P).SizeSquared() > ColBound[c]) continue;   // outside the capsule's bounding sphere
