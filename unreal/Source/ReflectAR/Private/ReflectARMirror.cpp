@@ -696,7 +696,11 @@ void AReflectARMirror::UpdateProxy(bool bOn, bool bMaskOn)
 	// The parts are told apart from the camera's place. The mirror is drawn from the user's eyes, where a
 	// hand put in front of everything bites into its own cuff.
 	const bool bParts = Mode == EMirrorViewMode::CameraFeed && Tracking->Latest.IsValid() && Tracking->Latest->bParts;
-	Proxy.Update(Rig, bOn, Sp.bTank ? 0.f : Sp.Sleeve, bMaskOn ? MaskJoints : nullptr, Garments[Current].Sim.Get(), bParts);
+	// On the camera view the mask was cut from the very picture shown, so a part is trimmed exactly where it
+	// is drawn. The rig's joints are not quite the mask's (arms are kept to their lengths and out of the
+	// torso), and taken for movement that slid the mask off a hand and drew the shirt beside it.
+	const V3* Then = Mode == EMirrorViewMode::CameraFeed ? Rig.J : MaskJoints;
+	Proxy.Update(Rig, bOn, Sp.bTank ? 0.f : Sp.Sleeve, bMaskOn ? Then : nullptr, Garments[Current].Sim.Get(), bParts);
 	ProxyMesh->SetVisibility(Proxy.bVisible);
 	if (!Proxy.bVisible) return;
 	TArray<FVector>& V = GUpload.V; TArray<FVector>& N = GUpload.N; TArray<FProcMeshTangent>& T = GUpload.T;
