@@ -242,8 +242,10 @@ namespace ReflectAR
 		// garment between chest and hips was pushed together into folds across it. The hips hang at the
 		// length last seen instead, which a shorter reading only wears down over some seconds (or in two,
 		// facing the camera with the arms down, when it is not the turn that makes it short).
+		// Arms held in front of the hips hide them, and leaning in takes them out of the picture: they are
+		// then tracked up to 25 cm too high, and all of that is made good or the garment crumples in between.
 		TorsoLen = Lerp(TorsoLen, TorsoNow, bResetMeasures ? 1.f : Rate(TorsoNow > TorsoLen ? 0.03f : bArmsHang && bFrontal ? 0.01f : 0.002f));
-		HipC -= Up * FMath::Clamp(TorsoLen - TorsoNow, 0.f, 0.07f);
+		HipC -= Up * FMath::Clamp(TorsoLen - TorsoNow, 0.f, 0.25f);
 		auto Measure = [bResetMeasures, &Rate](float& Len, float Now, float Lo, float Hi, float Prior, bool bSquare)
 		{
 			Now = FMath::Clamp(Now, Lo, Hi);
