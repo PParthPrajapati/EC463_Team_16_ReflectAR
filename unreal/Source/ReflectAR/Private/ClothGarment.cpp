@@ -457,6 +457,8 @@ namespace ReflectAR
 			LastTarget[i] = Target[i];
 		}
 
+		StartLetOut();
+
 		TorsoScale = Body.ShoulderW / Built.sw;
 		for (int k = 0; k < TorsoRows; k++)
 		{
@@ -597,50 +599,58 @@ namespace ReflectAR
 		LastStepMs = float((FPlatformTime::Seconds() - T0) * 1000.0);
 	}
 
+	void FClothGarment::StartLetOut()
+	{
+		const int N = X.Num();
+		if (Let.Num() != N || LetTo.Num() != N) { Let.Init(V3::ZeroVector, N); LetTo.Init(V3::ZeroVector, N); LetT = 0; }
+		// (no new picture, a camera that stalls: as it was)
+		if (!Picture.Px || Picture.W * Picture.H <= 0 || Picture.Px->Num() < Picture.W * Picture.H || Picture.T == LetT || LetJob.IsValid()) return;
+		bLetFirst |= LetT == 0;
+		LetT = Picture.T;
+		TSharedPtr<FLetIn> In = MakeShared<FLetIn>();
+		In->Px = *Picture.Px; In->Picture = Picture; In->X = X; In->Mesh = LetMesh;
+		In->R = Body.Right; In->U = Body.Up; In->F = Body.Fwd; In->ShC = Body.ShC; In->Unit = Body.Unit();
+		static const int Id[2][3] = { { LM::LShoulder, LM::LElbow, LM::LWrist }, { LM::RShoulder, LM::RElbow, LM::RWrist } };
+		for (int s = 0; s < 2; s++)
+		{
+			for (int k = 0; k < 3; k++) In->Arm[s][k] = Body.J[Id[s][k]];
+			In->Arm[s][3] = (Body.J[s == 0 ? LM::LIndex : LM::RIndex] + Body.J[s == 0 ? LM::LPinky : LM::RPinky]) * 0.5f;
+		}
+		In->Sleeve = Spec.bTank ? 0.f : Spec.Sleeve;
+		LetJob = Async(EAsyncExecution::ThreadPool, [In]() { return LetOut(*In); });
+	}
+
 	void FClothGarment::CoverClothes(float Dt)
 	{
 		const int N = X.Num();
 		const V3 R = Body.Right, U = Body.Up, F = Body.Fwd;
-		if (Let.Num() != N || LetTo.Num() != N) { Let.Init(V3::ZeroVector, N); LetTo.Init(V3::ZeroVector, N); LetT = 0; }
-		if (LetJob.IsValid() && LetJob.IsReady())
+		LetAge += Dt;
+		// Worked out on another thread (3 ms) while the cloth was simulated, and shown with the picture
+		// it belongs to: a frame later the garment would move over a picture that stands still.
+		if (LetJob.IsValid() && LetJob.WaitFor(FTimespan::FromMilliseconds(6.0)))
 		{
 			TArray<V3> Got = LetJob.Get();
 			LetJob.Reset();
-			if (Got.Num() == N) { LetTo = MoveTemp(Got); if (bLetFirst) Let = LetTo; bLetFirst = false; }
-		}
-		// (no new picture, a camera that stalls: as it was)
-		if (Picture.Px && Picture.W * Picture.H > 0 && Picture.Px->Num() >= Picture.W * Picture.H && Picture.T != LetT && !LetJob.IsValid())
-		{
-			bLetFirst |= LetT == 0;
-			LetT = Picture.T;
-			// worked out on another thread (3 ms): the cloth follows it a frame later
-			TSharedPtr<FLetIn> In = MakeShared<FLetIn>();
-			In->Px = *Picture.Px; In->Picture = Picture; In->X = X; In->Mesh = LetMesh;
-			In->R = R; In->U = U; In->F = F; In->ShC = Body.ShC; In->Unit = Body.Unit();
-			static const int Id[2][3] = { { LM::LShoulder, LM::LElbow, LM::LWrist }, { LM::RShoulder, LM::RElbow, LM::RWrist } };
-			for (int s = 0; s < 2; s++)
+			if (Got.Num() == N)
 			{
-				for (int k = 0; k < 3; k++) In->Arm[s][k] = Body.J[Id[s][k]];
-				In->Arm[s][3] = (Body.J[s == 0 ? LM::LIndex : LM::RIndex] + Body.J[s == 0 ? LM::LPinky : LM::RPinky]) * 0.5f;
+				LetTo = MoveTemp(Got);
+				if (bLetFirst) Let = LetTo;
+				bLetFirst = false;
+				// At rest it follows slowly, which hides the mask's own flicker; in a fast turn, where
+				// centimetres are missing at once, almost with the picture.
+				static const int Ends[8] = { LM::LShoulder, LM::RShoulder, LM::LElbow, LM::RElbow, LM::LWrist, LM::RWrist, LM::LHip, LM::RHip };
+				float Moved = 0.f;
+				for (int k = 0; k < 8; k++) { Moved = FMath::Max(Moved, V3::Distance(Body.J[Ends[k]], LetJ[k])); LetJ[k] = Body.J[Ends[k]]; }
+				const float Age = FMath::Clamp(LetAge, 0.005f, 0.1f), V = Moved / Age;
+				LetAge = 0.f;
+				LetSpeed += (V - LetSpeed) * (1.f - FMath::Exp(-Age / (V > LetSpeed ? 0.03f : 0.3f)));
+				const float T = FMath::Lerp(LetRest, LetMoving, Ramp(0.1f, 0.5f, LetSpeed));
+				const float Grow = 1.f - FMath::Exp(-Age / T), Shrink = 1.f - FMath::Exp(-Age / FMath::Max(T, 0.07f));
+				for (int i = 0; i < N; i++) Let[i] += (LetTo[i] - Let[i]) * (LetTo[i].SizeSquared() > Let[i].SizeSquared() ? Grow : Shrink);
 			}
-			In->Sleeve = Spec.bTank ? 0.f : Spec.Sleeve;
-			LetJob = Async(EAsyncExecution::ThreadPool, [In]() { return LetOut(*In); });
 		}
-		// At rest it follows slowly, which hides the mask's own flicker; in a fast turn, where
-		// centimetres are missing at once, almost with the picture.
-		static const int Ends[8] = { LM::LShoulder, LM::RShoulder, LM::LElbow, LM::RElbow, LM::LWrist, LM::RWrist, LM::LHip, LM::RHip };
-		float Moved = 0.f;
-		for (int k = 0; k < 8; k++) { Moved = FMath::Max(Moved, V3::Distance(Body.J[Ends[k]], LetJ[k])); LetJ[k] = Body.J[Ends[k]]; }
-		const float V = Moved / FMath::Max(Dt, 1e-3f);
-		LetSpeed += (V - LetSpeed) * (1.f - FMath::Exp(-Dt / (V > LetSpeed ? 0.03f : 0.3f)));
-		const float T = FMath::Lerp(LetRest, LetMoving, Ramp(0.1f, 0.6f, LetSpeed));
-		const float Grow = 1.f - FMath::Exp(-Dt / T), Shrink = 1.f - FMath::Exp(-Dt / FMath::Max(T, 0.07f));
 		Shown.SetNumUninitialized(N, EAllowShrinking::No);
-		for (int i = 0; i < N; i++)
-		{
-			Let[i] += (LetTo[i] - Let[i]) * (LetTo[i].SizeSquared() > Let[i].SizeSquared() ? Grow : Shrink);
-			Shown[i] = X[i] + R * Let[i].X + U * Let[i].Y + F * Let[i].Z;
-		}
+		for (int i = 0; i < N; i++) Shown[i] = X[i] + R * Let[i].X + U * Let[i].Y + F * Let[i].Z;
 	}
 
 	/**
@@ -678,6 +688,14 @@ namespace ReflectAR
 		if (!ProjectRows(Picture.Rows, In.ShC, P0) || !ProjectRows(Picture.Rows, In.ShC + Dx * 0.1f, P1)) P1 = P0 + V2(0.1f, 0.f);
 		const float PxM = 0.1f / FMath::Max((P1.X - P0.X) * W, 1.f);
 		Drawn.Init(0, W * H);
+		// (only the garment's part of the picture, and as far around it as it may be let out)
+		const int Far = FMath::CeilToInt(MaxLet / PxM);
+		int X0 = W, X1 = -1, Y0 = H, Y1 = -1;
+		for (const V2& p : LetUV)
+			if (p.X > -1e3f) { X0 = FMath::Min(X0, int(p.X)); X1 = FMath::Max(X1, int(p.X)); Y0 = FMath::Min(Y0, int(p.Y)); Y1 = FMath::Max(Y1, int(p.Y)); }
+		X0 = FMath::Max(X0 - 2 * Far - 2, 0); X1 = FMath::Min(X1 + 2 * Far + 2, W - 1);
+		Y0 = FMath::Max(Y0 - 2 * Far - 2, 0); Y1 = FMath::Min(Y1 + 2 * Far + 2, H - 1);
+		if (X0 >= X1 || Y0 >= Y1) return Out;
 		const TArray<int32>& Tris = In.Mesh->Tris;
 		for (int t = 0; t + 2 < Tris.Num(); t += 3)
 		{
@@ -696,21 +714,21 @@ namespace ReflectAR
 		for (int i = 0; i < W * H; i++) Near[i] = Drawn[i] ? i : -1;
 		auto Try = [&](int x, int y, int xo, int yo)
 		{
-			if (xo < 0 || xo >= W || yo < 0 || yo >= H) return;
+			if (xo < X0 || xo > X1 || yo < Y0 || yo > Y1) return;
 			const int o = Near[yo * W + xo]; int& n = Near[y * W + x];
 			if (o < 0) return;
 			auto D2 = [&](int q) { const int dx = q % W - x, dy = q / W - y; return dx * dx + dy * dy; };
 			if (n < 0 || D2(o) < D2(n)) n = o;
 		};
-		for (int y = 0; y < H; y++)
+		for (int y = Y0; y <= Y1; y++)
 		{
-			for (int x = 0; x < W; x++) if (!Drawn[y * W + x]) { Try(x, y, x - 1, y); Try(x, y, x, y - 1); Try(x, y, x - 1, y - 1); Try(x, y, x + 1, y - 1); }
-			for (int x = W - 2; x >= 0; x--) if (!Drawn[y * W + x]) Try(x, y, x + 1, y);
+			for (int x = X0; x <= X1; x++) if (!Drawn[y * W + x]) { Try(x, y, x - 1, y); Try(x, y, x, y - 1); Try(x, y, x - 1, y - 1); Try(x, y, x + 1, y - 1); }
+			for (int x = X1 - 1; x >= X0; x--) if (!Drawn[y * W + x]) Try(x, y, x + 1, y);
 		}
-		for (int y = H - 1; y >= 0; y--)
+		for (int y = Y1; y >= Y0; y--)
 		{
-			for (int x = W - 1; x >= 0; x--) if (!Drawn[y * W + x]) { Try(x, y, x + 1, y); Try(x, y, x, y + 1); Try(x, y, x + 1, y + 1); Try(x, y, x - 1, y + 1); }
-			for (int x = 1; x < W; x++) if (!Drawn[y * W + x]) Try(x, y, x - 1, y);
+			for (int x = X1; x >= X0; x--) if (!Drawn[y * W + x]) { Try(x, y, x + 1, y); Try(x, y, x, y + 1); Try(x, y, x + 1, y + 1); Try(x, y, x - 1, y + 1); }
+			for (int x = X0 + 1; x <= X1; x++) if (!Drawn[y * W + x]) Try(x, y, x - 1, y);
 		}
 		// ---- the arms in the picture, as far as the sleeves should reach
 		V2 Arm[2][3]; float Len[2], Bone[2][2]; bool bArm[2];
@@ -761,11 +779,11 @@ namespace ReflectAR
 		};
 		// ---- what still shows, as a pull on the garment's nearest edge
 		Pull.Init(V2::ZeroVector, W * H);
-		const int Far = FMath::CeilToInt(MaxLet / PxM), Reach = 2;
+		const int Reach = 2;
 		const float More = 1.5f + 0.004f / PxM;                 // a little past its edge: the mask's is not exact
 		int Any = 0;
-		for (int y = 1; y < H - 1; y++)
-			for (int x = 1; x < W - 1; x++)
+		for (int y = FMath::Max(Y0, 1); y <= FMath::Min(Y1, H - 2); y++)
+			for (int x = FMath::Max(X0, 1); x <= FMath::Min(X1, W - 2); x++)
 			{
 				const int i = y * W + x;
 				const uint8 v = Px[i];

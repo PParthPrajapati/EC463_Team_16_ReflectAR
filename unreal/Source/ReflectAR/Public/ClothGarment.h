@@ -84,6 +84,7 @@ namespace ReflectAR
 		void BuildColliders();
 		bool CollideTorso(V3& P, V3& OutN) const;
 		void UpdateRenderMesh();
+		void StartLetOut();
 		void CoverClothes(float Dt);
 		void Tangents(FMeshSection& Sec);
 
@@ -161,7 +162,7 @@ namespace ReflectAR
 		bool bLetFirst = false;
 		double LetT = 0;
 		V3 LetJ[8] = {};                                          // the joints a step ago, and how fast the fastest moves (m/s)
-		float LetSpeed = 0;
+		float LetSpeed = 0, LetAge = 0;
 		static constexpr float MaxLet = 0.07f, LetRest = 0.3f, LetMoving = 0.015f;    // m; s
 
 		// shading data per simulated vertex: 0..1 over EdgeBand from an edge of the cloth; 1 / its
