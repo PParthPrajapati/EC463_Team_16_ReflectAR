@@ -335,7 +335,9 @@ namespace ReflectAR
 			// a collar is cut straight above the shoulders, but a neck leans forward: it goes with the
 			// neck, or seen from the side its back stands off the nape by a hand's width. (Its front a little less
 			// so: that is wide of the throat to begin with.)
-			if (R[i].Y > Built.L + 0.04f * Built.u) Target[i] += NeckLean * (Ramp(0.04f, 0.1f, (R[i].Y - Built.L) / Built.u) * Lerp(1.f, 0.75f, Ramp(-0.02f, 0.05f, R[i].Z / Built.u)));
+			// The yoke round it stays on the shoulders: led along, it rode up beside the neck.
+			if (R[i].Y > Built.L + 0.04f * Built.u)
+				Target[i] += NeckLean * (Ramp(0.04f, 0.1f, (R[i].Y - Built.L) / Built.u) * (1.f - Ramp(0.07f, 0.11f, FMath::Sqrt(R[i].X * R[i].X + R[i].Z * R[i].Z) / Built.u)) * Lerp(1.f, 0.75f, Ramp(-0.02f, 0.05f, R[i].Z / Built.u)));
 		}
 	}
 

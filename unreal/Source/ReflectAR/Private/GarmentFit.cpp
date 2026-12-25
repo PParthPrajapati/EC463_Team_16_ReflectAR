@@ -246,6 +246,13 @@ namespace ReflectAR
 			}
 			Body.Y = t <= 1.f ? p.Y * kY : S.L + (p.Y - Ref.L) * u;
 
+			// A collar goes round the neck (13.5 cm across on somebody 1.8 m tall). The authored ones are
+			// narrower than that at the sides: only their ends showed, standing up beside the neck.
+			// (Sideways only: at the back they fit, and further out would stand off the nape.)
+			const float Rn = V2(Body.X, Body.Z / (Body.Z < 0.f ? 0.7f : 1.f)).Size(), In = 0.083f * u - Rn;
+			if (p.Y > Ref.L + 0.03f && In > 0.f && Rn > 0.02f)
+				Body.X *= 1.f + In * In / (In + 0.012f * u) / Rn * Ramp(0.03f, 0.055f, p.Y - Ref.L);
+
 			// sleeve: along the user's arm
 			const float Side = p.X < 0 ? -1.f : 1.f;
 			const V3 Dir = FRestSkeleton::ArmDir(Side), Rel = p - (Side < 0 ? Ref.lSh : Ref.rSh);
@@ -270,6 +277,14 @@ namespace ReflectAR
 			const float ShX = FMath::Abs(p.X) / (Ref.sw * 0.5f);
 			float Slope = u * FMath::Lerp(0.028f, -0.010f, Clamp01((FMath::Abs(p.X) - 0.05f) / (Ref.sw * 0.5f - 0.05f)));
 			if (S.Mould.bShoulders) Slope = FMath::Clamp(S.Mould.ShoulderAt(ShX) - 0.055f * u, -0.012f * u, 0.06f * u);
+			// Only the sides of a neck rise like that. In front there is the throat's hollow, no higher
+			// than the shoulder points: raised with the rest, a crew neck stood 4 cm up the throat and a
+			// jacket's collar over the chin. And behind the nape the back falls away: raised, the yoke
+			// stood in a hump there, with the collar sunk behind it.
+			const float Tip = S.Mould.bShoulders ? FMath::Clamp(S.Mould.ShoulderAt(1.f) - 0.055f * u, 0.f, 0.03f * u) : 0.f;
+			const float Mid = 1.f - Ramp(0.025f, 0.085f, FMath::Abs(p.X)), Throat = Ramp(0.f, 0.05f, p.Z) * Mid, Nape = Ramp(0.055f, 0.1f, -p.Z) * (1.f - Ramp(0.05f, 0.13f, FMath::Abs(p.X)));
+			Slope = FMath::Lerp(Slope, FMath::Min(Slope, Tip + 0.012f * u * (1.f - Ramp(0.05f, 0.09f, p.Y - Ref.L))), Throat);
+			Slope = FMath::Lerp(Slope, FMath::Min(Slope, Tip), Nape);
 			D.Rest[i].Y += Slope * Ramp(0.62f, 1.f, t) * (1.f - Ramp(Ref.L + 0.08f, Ref.L + 0.16f, p.Y));
 		}
 
