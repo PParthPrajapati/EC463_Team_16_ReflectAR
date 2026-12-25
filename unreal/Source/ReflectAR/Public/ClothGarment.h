@@ -114,7 +114,10 @@ namespace ReflectAR
 		float SimDt = 1.f / 60.f, LastH = 0.f;                    // s: the frame time the solver runs at, and its last substep
 		TArray<float> ArmW;                                       // per vertex: how much of it is sleeve
 		TArray<uint8> ArmBone;                                    // and the arm bone it mostly follows
+		struct FDownArm { int32 a, b; float Along, Fore; uint8 Side; };   // an edge of a sleeve, a nearer the hand
+		TArray<FDownArm> DownArm;
 		static constexpr float MaxSlide = 0.03f;                  // how far a sleeve may slide along the arm (m, at unit size)
+		static constexpr float Gather = 0.3f;                     // how short a sleeve may gather along the arm, of its cut
 		TArray<FCapsuleB> Colliders;
 		TArray<V3> ColCenter;
 		TArray<float> ColBound;

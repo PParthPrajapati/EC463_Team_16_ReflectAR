@@ -252,6 +252,20 @@ namespace ReflectAR
 		RibSection.UV = Data->RibUV;
 		RibSection.Tris = Data->RibTris;
 		RestFramesOf(Built, RestFrames);
+		DownArm.Reset();
+		for (int k = 0; k < EA.Num(); k++)
+		{
+			int32 a = EA[k], b = EB[k];
+			if (FMath::Min(ArmW[a], ArmW[b]) < 0.9f || (ArmBone[a] & 1) != (ArmBone[b] & 1)) continue;
+			auto Fore = [&](int32 i) { const FBoneWeights& W = Data->Weights[i]; float f = 0.f; for (int j = 0; j < 4; j++) if (W.Bone[j] >= 4) f += W.W[j]; return f; };
+			const uint8 Side = ArmBone[a] & 1;
+			const float f = 0.5f * (Fore(a) + Fore(b));
+			const V3 E = Data->Rest[a] - Data->Rest[b];
+			const float Al = Dot(E, Normalized(LerpU(RestFrames[2 + Side].y, RestFrames[4 + Side].y, f)));
+			if (Al * Al < 0.4f * E.SizeSquared()) continue;
+			if (Al < 0.f) Swap(a, b);
+			DownArm.Add({ a, b, FMath::Abs(Al), f, Side });
+		}
 		FTorsoRows Worn = Torso;
 		for (float& a : Worn.A) a *= Built.sw / SwOld;            // (Step scales the rows by the shoulders' width over the cut's)
 		// the body's cross-section vs height (rest units), closing in a dome under the shoulder line
@@ -547,6 +561,24 @@ namespace ReflectAR
 		SkinBlend.SetNumUninitialized(N, EAllowShrinking::No);
 		for (int i = 0; i < N; i++) SkinBlend[i] = SkinK[i] > 0.f ? 1.f - FMath::Pow(1.f - SkinK[i], SkinRate) : 0.f;
 
+		// down each arm, from the upper arm's direction to the forearm's
+		V3 ArmDown[2][9];
+		for (int b = 0; b < 2; b++) for (int k = 0; k < 9; k++) ArmDown[b][k] = Normalized(LerpU(BoneAxis[2 + b], BoneAxis[4 + b], k / 8.f));
+
+		// A sleeve may gather along the arm, but not turn back on itself: cloth knows nothing of the
+		// cloth beside it, and at a bent elbow the fold went through the sleeve and stood open inside out.
+		auto Unfold = [&]()
+		{
+			for (const FDownArm& E : DownArm)
+			{
+				const V3 Ax = ArmDown[E.Side][FMath::RoundToInt(E.Fore * 8.f)];
+				const float Short = Gather * E.Along - Dot(X[E.a] - X[E.b], Ax);
+				if (Short <= 0.f) continue;
+				const V3 Back = Ax * (0.5f * Short);
+				X[E.a] += Back; Prev[E.a] += Back; X[E.b] -= Back; Prev[E.b] -= Back;
+			}
+		};
+
 		for (int s = 0; s < Steps; s++)
 		{
 			// predict (Verlet with damping)
@@ -586,6 +618,7 @@ namespace ReflectAR
 				const V3 Dv = ((X[a] - Prev[a]) - (X[b] - Prev[b])) * FMath::Lerp(Rub[0], Rub[1], FMath::Max(ArmW[a], ArmW[b]));
 				Prev[a] += Dv; Prev[b] -= Dv;
 			}
+			Unfold();
 			// What pushes the cloth aside moves it, but doesn't throw it: the body steps with the camera's
 			// pictures, and a push of a centimetre in one substep was taken for a speed of metres a second.
 			// The cloth flew off, was caught by its neighbours, and its folds collapsed and formed anew.
@@ -683,6 +716,7 @@ namespace ReflectAR
 				}
 				X[i] = P;
 			}
+			Unfold();
 		}
 		CoverClothes(Dt);
 		UpdateRenderMesh();
