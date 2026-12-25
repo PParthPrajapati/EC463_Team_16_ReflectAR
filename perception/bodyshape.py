@@ -79,11 +79,13 @@ class BodyShape:
         """Weight of a value's next sample after n of them: their mean until the slow average takes over."""
         return max(rate, 1.0 / (n + 1))
 
-    def _stuck(self, odd_s, at, dt, odd):
+    def _stuck(self, odd_s, at, dt, odd, n):
         """True when the value at index at has turned readings away for stuck_s more than it has taken
-        them: then it is the value that is wrong (first seen with an arm in the way), not the readings."""
+        them: then it is the value that is wrong (first seen with an arm in the way), not the readings.
+        One that n readings agreed on, for some ten seconds, stands ten times as long: arms crossed
+        for two seconds are not a new chest."""
         odd_s[at] = max(odd_s[at] + (dt if odd else -dt), 0.0)
-        if odd_s[at] <= self.c["stuck_s"]:
+        if odd_s[at] <= self.c["stuck_s"] * (10 if n > 300 else 1):
             return False
         odd_s[at] = 0.0
         return True
@@ -240,6 +242,10 @@ class BodyShape:
         hip, sh = (P_c[L_HIP] + P_c[R_HIP]) / 2, (P_c[L_SHOULDER] + P_c[R_SHOULDER]) / 2
         torso_m = float(np.linalg.norm(sh - hip))
         up = (sh - hip) / torso_m
+        # Bent towards the camera the front is seen from above, behind the arms: a belly 12 cm deep was
+        # measured at 3 for seconds, and the user came through the front of a garment cut to that.
+        if self.sh_good and abs(up[2]) > 0.25:
+            return
         right = P_c[L_SHOULDER] - P_c[R_SHOULDER]
         right = right - up * (right @ up)
         right /= np.linalg.norm(right)
@@ -271,7 +277,7 @@ class BodyShape:
                 x, z0 = self._metres(s / f, z)
                 a = self._width(x, z, z0, self._arms(uv, P_c, centre, unit, across, f)) if x is not None else None
                 off = a is not None and self.gan[k] > 15 and abs(a - self.ga[k]) > 0.25 * self.ga[k]
-                if a is not None and self._stuck(self.ga_odd, k, dt, off):
+                if a is not None and self._stuck(self.ga_odd, k, dt, off, self.gan[k]):
                     self.ga[k], self.gan[k], off = a, self.c["min_samples"], False
                 if a is not None and not off:
                     self.ga[k] += self._rate(rate, self.gan[k]) * (a - self.ga[k])
@@ -293,7 +299,7 @@ class BodyShape:
                     continue
                 v = _mean(sides)
                 off = self.gn[k, j] > 15 and abs(v - self.gz[k, j]) > 0.04
-                if self._stuck(self.gz_odd, (k, j), dt, off):
+                if self._stuck(self.gz_odd, (k, j), dt, off, self.gn[k, j]):
                     self.gz[k, j], self.gn[k, j] = v, self.c["min_samples"]
                 elif off:
                     continue                              # a hand, a bag, a phone held in front
@@ -357,7 +363,7 @@ class BodyShape:
             seen += 1
             off = self.n[k] > 15 and abs(a - self.a[k]) > 0.25 * self.a[k]
             odd += off
-            if self._stuck(self.a_odd, k, dt, off):
+            if self._stuck(self.a_odd, k, dt, off, self.n[k]):
                 self.a[k], self.n[k], self.dn[k] = a, c["min_samples"], min(self.dn[k], c["min_samples"])
             elif off:
                 continue                                  # a bag, an elbow out, someone walking past

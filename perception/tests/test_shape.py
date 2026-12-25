@@ -69,6 +69,20 @@ class Shape(unittest.TestCase):
         self.assertLess(np.abs(got - want)[got > 0].max(), 0.02)
         self.assertLess(np.abs(s.a - synthbody.Body("average").message()["a"]).max(), 0.015)
 
+    def test_a_measured_front_outlasts_a_few_odd_seconds(self):
+        s = BodyShape()
+        t, _, _ = self.stand(s, "average", 0.0, 12)
+        front = np.array(s.message()["gz"])
+        t, _, _ = self.stand(s, "heavy", t, 2)            # as arms crossed on the chest, or a bag held there
+        self.assertLess(np.abs(np.array(s.message()["gz"]) - front).max(), 0.03)
+
+    def test_a_front_bent_towards_the_camera_is_not_measured(self):
+        s = BodyShape()
+        t, _, _ = self.stand(s, "average", 0.0, 3)
+        front = s.gz.copy()
+        self.stand(s, "average", t, 3, lean=0.25)
+        np.testing.assert_array_equal(s.gz, front)
+
     def test_shoulder_tops_of_hanging_arms_stand(self):
         s = BodyShape()
         s._hangs = lambda *a: False                       # arms up
