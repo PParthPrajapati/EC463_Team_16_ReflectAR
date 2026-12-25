@@ -360,10 +360,10 @@ namespace ReflectAR
 		}
 		const V3* J = Body.J;
 		Colliders.Emplace(J[LM::LShoulder], J[LM::RShoulder], (bAuthored ? 0.04f : 0.05f) * u);   // under the authored garments' sloped shoulders
-		Colliders.Emplace(J[LM::LShoulder], J[LM::LElbow], 0.043f * u);
-		Colliders.Emplace(J[LM::RShoulder], J[LM::RElbow], 0.043f * u);
-		Colliders.Emplace(J[LM::LElbow], J[LM::LWrist], 0.036f * u);
-		Colliders.Emplace(J[LM::RElbow], J[LM::RWrist], 0.036f * u);
+		Colliders.Emplace(J[LM::LShoulder], J[LM::LElbow], UpperArmR * u);
+		Colliders.Emplace(J[LM::RShoulder], J[LM::RElbow], UpperArmR * u);
+		Colliders.Emplace(J[LM::LElbow], J[LM::LWrist], ForearmR * u);
+		Colliders.Emplace(J[LM::RElbow], J[LM::RWrist], ForearmR * u);
 		// neck, clear of the yoke, for the height of a collar and leaning as the collar does: led to
 		// the head itself it pressed into one side of the collar and crumpled the band there.
 		Colliders.Emplace(Body.ShC + Body.Up * 0.05f * u + NeckLean * 0.2f, Body.ShC + Body.Up * 0.19f * u + NeckLean, 0.05f * u);
@@ -517,7 +517,9 @@ namespace ReflectAR
 			const float Rr = V3::Distance(Colliders[c].a, Colliders[c].b) * 0.5f + Colliders[c].r + Thick;
 			ColBound[c] = Rr * Rr;
 		}
-		const float SkinRate = h * 60.f;
+		const float SkinRate = h * 60.f, Unit = Body.Unit();
+		// how far each elbow is bent: from nothing at 25 degrees to all at 60
+		const float Bend[2] = { Ramp(0.09f, 0.5f, 1.f - Dot(BoneAxis[2], BoneAxis[4])), Ramp(0.09f, 0.5f, 1.f - Dot(BoneAxis[3], BoneAxis[5])) };
 		// Threads rubbing on each other: how much of the difference in speed between two neighbours goes
 		// in one substep. A push (an arm drawn across the chest) otherwise ran on through the whole front
 		// as waves for a second. It slows neither the garment as a whole nor a fold that is still forming
@@ -618,6 +620,8 @@ namespace ReflectAR
 				// A sleeve goes round the arm: no part of it may cross to the other side of the arm from
 				// where it is cut to be. An arm swung fast, or turned towards the camera, went through
 				// the sleeve's wall, and then the collisions held the sleeve beside the arm for good.
+				// Nor may it lie flat through the arm's middle: after a turn whole sleeves hung like that
+				// beside the bare forearm, until the arms were next crossed.
 				if (ArmW[i] > 0.9f)
 				{
 					const int b = ArmBone[i];
@@ -626,7 +630,10 @@ namespace ReflectAR
 					if (Rl > 0.03f)                              // (at the crook of the elbow a side means nothing)
 					{
 						const float Side = Dot(P - BoneOrigin[b], Rt) / Rl;
-						if (Side < 0.f) { const V3 Back = Rt * (-Side / Rl); P += Back; Prev[i] += Back; }
+						// (but in the crook of a bent elbow the cloth is squeezed: held off there, it tore)
+						const float FromElbow = FMath::Abs(Dot(T - BoneOrigin[b < 4 ? b + 2 : b], BoneAxis[b])) / Unit;
+						const float Least = (1.f - Bend[b & 1] * (1.f - Ramp(0.06f, 0.14f, FromElbow))) * 0.7f * FMath::Min((b < 4 ? UpperArmR : ForearmR) * Unit, Rl) * Ramp(0.03f, 0.045f, Rl);
+						if (Side < Least) { const V3 Back = Rt * ((Least - Side) / Rl); P += Back; Prev[i] += Back; }
 					}
 				}
 				X[i] = P;

@@ -100,6 +100,7 @@ namespace ReflectAR
 		// simulation state
 		TArray<V3> X, Prev, Target, LastTarget;
 		TArray<V3> Carry;                                         // after a refit: old targets less the new ones, in the body's axes
+		static constexpr float UpperArmR = 0.043f, ForearmR = 0.036f;   // the arm in a sleeve, of the body's unit
 		static constexpr float RefitTime = 0.8f;                  // s over which a refit is eased in
 		float RefitAge = RefitTime;
 		TArray<float> ERestFrom, ERestTo, BRestFrom, BRestTo;
