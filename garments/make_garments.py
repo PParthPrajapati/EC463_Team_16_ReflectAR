@@ -631,6 +631,59 @@ def untangle(d, log, gap=0.002, rounds=30):
         % (r + 1, int((np.abs(X - X0).max(1) > 0).sum()), np.abs(X - X0).max() * 1000, best[0]))
 
 
+def untangle_sheet(b, d, log, rounds=200, step=0.0006, smooth=2):
+    """Second pass, only when untangle() leaves crossings (a collar fall caught in the bodice under
+    it): both layers are moved apart in small steps, each move spread over the neighbours, so the
+    collar moves as a sheet. The fall is always the outer layer. The best state is kept."""
+    X, F = d["X"].copy(), d["F"]
+    if self_intersections(X, F) == 0:
+        return
+    m, names = len(X), b["names"]
+    fall_t = np.zeros(len(F), bool)
+    if "fall" in names:
+        fall_t = b["ftri_pid"] == names.index("fall")
+    fall_v = np.zeros(m, bool)
+    fall_v[F[fall_t].ravel()] = True
+    Eu = np.unique(np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1), axis=0)
+    A = sp.coo_matrix((np.ones(2 * len(Eu)), (np.r_[Eu[:, 0], Eu[:, 1]], np.r_[Eu[:, 1], Eu[:, 0]])),
+                      shape=(m, m)).tocsr()
+    W = sp.diags(1.0 / np.asarray(A.sum(1)).ravel()) @ A
+    X0, best = X.copy(), None
+    for r in range(rounds):
+        E, ei, ti = self_intersections(X, F, detail=True)
+        if best is None or len(ei) < best[0]:
+            best = (len(ei), X.copy())
+        if len(ei) == 0:
+            break
+        a, b_, c = X[F[ti, 0]], X[F[ti, 1]], X[F[ti, 2]]
+        n = np.cross(b_ - a, c - a)
+        n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12
+        _, nb = gp_body.sdf((a + b_ + c) / 3)
+        n *= np.where((n * nb).sum(1) < 0, -1.0, 1.0)[:, None]
+        s = ((X[E[ei]] - a[:, None]) * n[:, None]).sum(2)
+        tri_outer = fall_t[ti] & ~fall_v[E[ei]].any(1)
+        D, w = np.zeros_like(X), np.zeros(m)
+        # triangle outside: lift it, sink the edge end that pokes through; else the other way round
+        sg = np.where(tri_outer, 1.0, -1.0)
+        v = E[ei, np.where(tri_outer, s.argmax(1), s.argmin(1))]
+        np.add.at(D, v, -n * sg[:, None])
+        np.add.at(w, v, 1)
+        for j in range(3):
+            np.add.at(D, F[ti, j], n * sg[:, None])
+            np.add.at(w, F[ti, j], 1)
+        D /= np.maximum(w, 1)[:, None]
+        for _ in range(smooth):
+            D = 0.5 * D + 0.5 * (W @ D)
+        X = X + D * step
+        dist, nrm = gp_body.sdf(X)
+        pen = dist < 0.005
+        X[pen] += nrm[pen] * (0.005 - dist[pen])[:, None]
+    d["X"] = best[1]
+    mv = np.linalg.norm(d["X"] - X0, axis=1)
+    log("  untangle as a sheet: %d rounds, %d vertices moved (max %.1f mm), %d crossings left"
+        % (r + 1, int((mv > 1e-5).sum()), mv.max() * 1000, best[0]))
+
+
 def self_intersections(X, F, detail=False):
     """Count edge-triangle crossings between non-adjacent elements (segment/triangle test)."""
     from scipy.spatial import cKDTree
@@ -727,6 +780,7 @@ def main():
         d = drape(b, log, *steps)
         fair(d)
         untangle(d, log)
+        untangle_sheet(b, d, log)
         orient(b, d)
         colours(d)
         checks(d, log)

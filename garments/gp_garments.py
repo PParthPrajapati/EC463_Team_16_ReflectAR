@@ -6,10 +6,12 @@ and strips (neck band, collar stand + fall, hem band, cuffs) sewn onto a chain o
 coordinates are metres of fabric: u across, v along the grain (up the body, up the sleeve).
 """
 import numpy as np
+from scipy.interpolate import PchipInterpolator
 
 from gp_pattern import Panel, Seam, bezier, line, polylen, split_at
 
 WRIST_L = 0.565       # cuff edge: distance along the arm from the shoulder joint (wrist at 0.55)
+WAIST_Y = 0.15        # the mannequin's waist (narrowest section of the torso)
 HPS_Y = 0.562          # high point shoulder (side neck point) on the mannequin, plus thickness
 
 
@@ -23,6 +25,14 @@ def mirror_edges(edges):
     return out
 
 
+def side_seam(p0, waist, p1, n=96):
+    """Side seam from the hem corner through the waist to the underarm: a monotone cubic (no
+    overshoot, so the piece is never narrower than its waist), vertical at the waist."""
+    v = np.linspace(p0[1], p1[1], n)
+    u = PchipInterpolator([p0[1], waist[1], p1[1]], [p0[0], waist[0], p1[0]])(v)
+    return np.stack([u, v], 1)
+
+
 def bodice(name, g, back=False):
     L = g["L"] - (g.get("back_short", 0.015) if back else 0.0)   # the back is flatter than the front
     Wc, Wh, vU = g["Wc"], g["Wh"], L - g["AD"]
@@ -32,7 +42,9 @@ def bodice(name, g, back=False):
         hem = bezier((0, 0), (Wh * 0.45, 0), (Wh * 0.8, rise * 0.15), (Wh, rise))
     else:
         hem = line((0, 0), (Wh, 0))
-    side = line((Wh, rise), (Wc, vU))
+    # the waist sits at the same fraction of the side seam on front and back
+    fw = (WAIST_Y - g["hem_top"] - rise) / (g["L"] - g["AD"] - rise)
+    side = side_seam((Wh, rise), (g["Ww"], rise + fw * (vU - rise)), (Wc, vU))
     top = L - Sd
     sc = max(Wc - Sx, 0.012)
     arm = bezier((Wc, vU), (Wc - 0.75 * sc, vU), (Sx - 0.002, vU + 0.3 * (top - vU)), (Sx, top))
@@ -111,6 +123,7 @@ def draft(g):
     """Returns (panels dict, seams list, strips list of (panel name, chain))."""
     hem_top = g["hem_y"] + (g["band"]["h"] if g.get("band") else 0.0)
     g = dict(g)
+    g["hem_top"] = hem_top
     g["L"] = HPS_Y - hem_top + g.get("extra", 0.03)
     P = {}
     P["front"] = bodice("front", g, back=False)
@@ -185,32 +198,32 @@ def draft(g):
 # relative to stretch, density only scales gravity's share against damping (PBD is mass-free).
 GARMENTS = {
     "heavyweight_tee": dict(
-        title="Heavyweight Tee", hem_y=-0.09, Wc=0.25, Wh=0.25, Sx=0.236, Sd=0.032, AD=0.235,
+        title="Heavyweight Tee", hem_y=0.0, Wc=0.25, Ww=0.232, Wh=0.238, Sx=0.224, Sd=0.032, AD=0.222,
         Nw=0.085, Nd=0.07, Bd=0.02, neck="crew", neckband=dict(h=0.02, ratio=0.9),
-        B=0.38, Wo=0.35, SL=0.20, cap_ease=0.0, hemfold=0.025, sleevefold=0.022, extra=0.036,
+        B=0.36, Wo=0.33, SL=0.187, cap_ease=0.0, hemfold=0.025, sleevefold=0.022, extra=0.036,
         fabric=dict(bend=0.30, bend2=0.12, compress=0.6, damping=0.03), color=(0.90, 0.89, 0.86)),
     "crewneck_sweatshirt": dict(
-        title="Crewneck Sweatshirt", hem_y=-0.04, Wc=0.265, Wh=0.255, Sx=0.25, Sd=0.032, AD=0.25, extra=0.048,
+        title="Crewneck Sweatshirt", hem_y=0.01, Wc=0.265, Ww=0.25, Wh=0.25, Sx=0.239, Sd=0.032, AD=0.237, extra=0.048,
         Nw=0.09, Nd=0.075, Bd=0.02, neck="crew", neckband=dict(h=0.025, ratio=0.9),
-        B=0.38, Wo=0.28, SL=0.555, cap_ease=0.0, band=dict(h=0.06, circ=0.84),
+        B=0.365, Wo=0.28, SL=0.555, cap_ease=0.0, band=dict(h=0.06, circ=0.84),
         cuff=dict(h=0.065, circ=0.21, rib=True),
         fabric=dict(bend=0.45, bend2=0.25, compress=0.6, damping=0.03), color=(0.52, 0.54, 0.57)),
     "satin_blouse": dict(
-        title="Satin Blouse", hem_y=-0.10, Wc=0.245, Wh=0.275, Sx=0.212, Sd=0.045, AD=0.215, extra=0.044,
+        title="Satin Blouse", hem_y=-0.01, Wc=0.245, Ww=0.230, Wh=0.250, Sx=0.212, Sd=0.045, AD=0.215, extra=0.044,
         Nw=0.08, Vd=0.16, Bd=0.02, neck="v", B=0.32, Wo=0.30, SL=0.53, cap_ease=0.02,
         hemfold=0.008, cuff=dict(h=0.045, circ=0.235, rib=False, bend=2.0),
         fabric=dict(bend=0.03, compress=0.4, damping=0.02, cling=8.0), color=(0.43, 0.12, 0.20)),
     "flannel_overshirt": dict(
-        title="Flannel Overshirt", hem_y=-0.12, tail=0.05, Wc=0.25, Wh=0.255, Sx=0.236, Sd=0.038,
-        AD=0.235, Nw=0.072, Nd=0.065, Bd=0.018, neck="shirt", placket=0.018, yoke=0.10, extra=0.052,
+        title="Flannel Overshirt", hem_y=-0.03, tail=0.05, Wc=0.25, Ww=0.236, Wh=0.243, Sx=0.226, Sd=0.038,
+        AD=0.225, Nw=0.072, Nd=0.065, Bd=0.018, neck="shirt", placket=0.018, yoke=0.10, extra=0.052,
         collar=dict(stand=0.03, fall=0.045, points=0.03, ratio=1.0, bend=3.0),
-        B=0.37, Wo=0.29, SL=0.52, cap_ease=0.01, hemfold=0.012,
+        B=0.355, Wo=0.29, SL=0.52, cap_ease=0.01, hemfold=0.012,
         cuff=dict(h=0.06, circ=0.255, rib=False, bend=3.0),
         fabric=dict(bend=0.40, bend2=0.25, compress=0.6, damping=0.03), color=(0.62, 0.15, 0.16)),
     "bomber_jacket": dict(
-        title="Bomber Jacket", hem_y=-0.05, Wc=0.275, Wh=0.27, Sx=0.256, Sd=0.032, AD=0.27, extra=0.05,
+        title="Bomber Jacket", hem_y=0.0, Wc=0.275, Ww=0.258, Wh=0.26, Sx=0.245, Sd=0.032, AD=0.253, extra=0.05,
         Nw=0.09, Nd=0.08, Bd=0.025, neck="bomber", collar=dict(stand=0.06, ratio=0.9, bend=1.0),
-        B=0.40, Wo=0.32, SL=0.55, cap_ease=0.0, band=dict(h=0.065, circ=0.84),
+        B=0.38, Wo=0.32, SL=0.55, cap_ease=0.0, band=dict(h=0.065, circ=0.84),
         cuff=dict(h=0.07, circ=0.21, rib=True),
         fabric=dict(bend=0.80, bend2=0.5, compress=0.7, damping=0.03), color=(0.29, 0.36, 0.23)),
 }
