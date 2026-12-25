@@ -882,11 +882,29 @@ namespace ReflectAR
 			LetWant = Again;
 			Spread(LetA, LetWant);
 			// Cloth hangs from where it stands out furthest: below the hem of the user's own shirt it
-			// does not turn back in to the hips, which made a step in the garment's side.
+			// does not turn back in to the hips, which made a step in the garment's side. Nor does a
+			// sleeve below the end of their own short one, where it stood out in a bulge under the
+			// shoulder; that comes back to the arm by the elbow.
 			TArray<float> Side;
 			Side.SetNumUninitialized(N);
 			for (int i = 0; i < N; i++) Side[i] = Dot(LetA[i], Dx);
 			const TArray<float>& Torso = In.Mesh->Torso;
+			// (how far each vertex of a sleeve lies to the right of its arm in the picture: only the side that
+			// stands out hangs, or the inner one came away from the body with it and left the user's shirt between)
+			TArray<float> Beside;
+			Beside.Init(0.f, N);
+			for (int i = 0; i < N; i++)
+			{
+				if (Torso[i] > 0.5f) continue;
+				float Best = 1e9f;
+				for (int s = 0; s < 2; s++)
+					for (int k = 0; k < 2; k++)
+					{
+						const V3 a = In.Arm[s][k], ab = In.Arm[s][k + 1] - a;
+						const V3 o = In.X[i] - a - ab * Clamp01(Dot(In.X[i] - a, ab) / FMath::Max(ab.SizeSquared(), 1e-6f));
+						if (o.SizeSquared() < Best) { Best = o.SizeSquared(); Beside[i] = Dot(o, Dx); }
+					}
+			}
 			for (int It = 0; It < 24; It++)
 				for (int k = 0; k < EA.Num(); k++)
 				{
@@ -895,7 +913,7 @@ namespace ReflectAR
 					float Up = Dot(E, U);
 					if (Up < 0.f) { Swap(a, b); Up = -Up; }                    // a above b
 					if (Up * Up < 0.5f * E.SizeSquared()) continue;
-					const float s = Side[a] * 0.985f * FMath::Min(Torso[a], Torso[b]);
+					const float s = Side[a] * FMath::Max(0.985f * FMath::Min(Torso[a], Torso[b]), 0.96f * (1.f - FMath::Max(Torso[a], Torso[b])) * Ramp(-0.01f, 0.025f, Side[a] < 0.f ? -Beside[b] : Beside[b]));
 					if (FMath::Abs(s) > FMath::Abs(Side[b])) Side[b] = s;
 				}
 			for (int i = 0; i < N; i++) LetA[i] += Dx * (Side[i] - Dot(LetA[i], Dx));
@@ -903,7 +921,7 @@ namespace ReflectAR
 			{
 				LetB.Init(V3::ZeroVector, N);
 				for (int k = 0; k < EA.Num(); k++) { LetB[EA[k]] += LetA[EB[k]]; LetB[EB[k]] += LetA[EA[k]]; }
-				for (int i = 0; i < N; i++) if (Torso[i] > 0.5f) LetA[i] = LerpU(LetA[i], LetB[i] * InvDeg[i], 0.5f);
+				for (int i = 0; i < N; i++) if (Torso[i] > 0.5f || It == 0) LetA[i] = LerpU(LetA[i], LetB[i] * InvDeg[i], 0.5f);
 			}
 			for (int i = 0; i < N; i++)
 			{
