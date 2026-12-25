@@ -42,6 +42,7 @@ L_EYE, R_EYE = 2, 5
 L_HIP, R_HIP = 23, 24
 TORSO = (11, 12, L_HIP, R_HIP)
 FACE = range(0, 11)
+HANDS = range(15, 23)                                # wrists and the hands' own
 LOST_S = 1.0                                         # filters and body shape restart after this long without a user
 IDLE_S = 3.0                                         # tracking and depth slow down after this long without a user
 
@@ -190,7 +191,10 @@ class Tracker:
             # measured depth wherever the joint's pixel lands on the body near where BlazePose
             # puts it; the relative-z guess fills joints that are hidden or off the depth map
             for i in range(len(Z)):
-                z = self.depth.joint(*uv[i], self.W, self.H, Z[i]) if vis[i] > 0.5 else None
+                # (BlazePose flattens an arm pointed at the camera: the hand is up to half a metre nearer
+                # than it says, and nothing else is in front of a hand that is seen)
+                near = {"near": 0.65} if i in HANDS else {}
+                z = self.depth.joint(*uv[i], self.W, self.H, Z[i], **near) if vis[i] > 0.5 else None
                 if z is not None:
                     Z[i] = z + (off["face_surface_offset_m"] if i in FACE else
                                 hip_off if i in (L_HIP, R_HIP) else

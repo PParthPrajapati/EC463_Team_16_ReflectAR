@@ -316,11 +316,12 @@ class SensorDepth:
         win = win[(win > 0.2) & (win < 8.0)]
         return float(np.median(win)) if win.size else None
 
-    def joint(self, u, v, img_w, img_h, z_guess, band=0.35, r=5):
+    def joint(self, u, v, img_w, img_h, z_guess, band=0.35, r=5, near=None):
         """Body-surface depth at a joint: the nearest surface within `band` m of z_guess, so a
-        window straddling a limb's edge reads the limb rather than the wall behind it."""
+        window straddling a limb's edge reads the limb rather than the wall behind it. `near`: how
+        much nearer than z_guess it may be instead (a hand held out at the camera)."""
         win = self.window(u, v, img_w, img_h, r)
-        win = win[np.abs(win - z_guess) < band]           # (which also leaves no NaN in it)
+        win = win[(win < z_guess + band) & (win > z_guess - (near or band))]           # (which also leaves no NaN in it)
         n = win.size
         if n < 4:
             return None

@@ -1,4 +1,4 @@
-"""An arm held out at the camera: the person is not lost for it."""
+"""An arm held out at the camera: its depth is taken, and the person is not lost for it."""
 import os
 import sys
 import unittest
@@ -7,6 +7,24 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from blazepose import FOUND, KEEP_FRAMES, KEPT, BlazePose
+from realsense import SensorDepth
+
+
+class Cam:
+    depth_scale = 0.001
+
+    def __init__(self, mm):
+        self.depth = np.full((48, 64), mm, np.uint16)
+
+
+class HeldOut(unittest.TestCase):
+    def test_a_hand_may_be_much_nearer_than_guessed_but_not_farther(self):
+        s = SensorDepth.__new__(SensorDepth)
+        s.cam = Cam(850)
+        self.assertIsNone(s.joint(320, 240, 640, 480, 1.4))
+        self.assertAlmostEqual(s.joint(320, 240, 640, 480, 1.4, near=0.65), 0.85, places=3)
+        self.assertIsNone(s.joint(320, 240, 640, 480, 0.4, near=0.65))
+        self.assertIsNone(s.joint(320, 240, 640, 480, 1.6, near=0.65))
 
 
 class Kept(unittest.TestCase):
