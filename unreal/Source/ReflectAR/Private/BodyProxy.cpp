@@ -255,8 +255,13 @@ namespace ReflectAR
 				// is the throat behind a raised thumb the thumb's)
 				P.Class = i >= Hands && i < Head ? NotAnArm : i >= Exposed && i < Head ? NotClothesNorHair : NotClothes;
 			}
-			// a face looks out over a collar, never from behind it (a chin held low sank into a stand collar)
-			Parts[Head].Push = -0.05f * u;
+			// a face looks out over a collar, never from behind it (a chin held low sank into a stand collar);
+			// but from behind the collar is in front of the nape, and stood cut off at the shoulders there
+			const float Facing = Dot(B.Fwd, Normalized(B.CamPos - B.ShC)), Behind = Ramp(0.f, 0.5f, -Facing);
+			Parts[Head].Push = (0.05f * Behind - 0.05f * Ramp(-0.1f, 0.5f, Facing)) * u;
+			// (a collar leaning with the neck leans away from a viewer behind it, into the neck)
+			Parts[Neck].Push += 0.03f * u * Behind;
+			Parts[NeckShell].Push += 0.035f * u * Behind;
 			for (int s = 0; s < 2; s++)
 			{
 				// what the camera sees of a hand has nothing in front of it
