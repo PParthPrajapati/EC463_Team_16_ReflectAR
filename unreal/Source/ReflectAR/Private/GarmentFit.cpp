@@ -249,7 +249,7 @@ namespace ReflectAR
 			// A collar goes round the neck (13.5 cm across on somebody 1.8 m tall). The authored ones are
 			// narrower than that at the sides: only their ends showed, standing up beside the neck.
 			// (Sideways only: at the back they fit, and further out would stand off the nape.)
-			const float Rn = V2(Body.X, Body.Z / (Body.Z < 0.f ? 0.7f : 1.f)).Size(), In = 0.083f * u - Rn;
+			const float Rn = V2(Body.X, Body.Z / (Body.Z < 0.f ? 0.7f : 1.f)).Size(), In = 0.075f * u - Rn;
 			if (p.Y > Ref.L + 0.03f && In > 0.f && Rn > 0.02f)
 				Body.X *= 1.f + In * In / (In + 0.012f * u) / Rn * Ramp(0.03f, 0.055f, p.Y - Ref.L);
 
