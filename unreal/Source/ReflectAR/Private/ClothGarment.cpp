@@ -648,7 +648,7 @@ namespace ReflectAR
 		LetT = Picture.T;
 		TSharedPtr<FLetIn> In = MakeShared<FLetIn>();
 		In->Px = *Picture.Px; In->Picture = Picture; In->X = X; In->Mesh = LetMesh;
-		In->R = Body.Right; In->U = Body.Up; In->F = Body.Fwd; In->ShC = Body.ShC; In->Unit = Body.Unit();
+		In->R = Body.Right; In->U = Body.Up; In->F = Body.Fwd; In->ShC = Body.ShC; In->Unit = Body.Unit(); In->Speed = LetSpeed;
 		static const int Id[2][3] = { { LM::LShoulder, LM::LElbow, LM::LWrist }, { LM::RShoulder, LM::RElbow, LM::RWrist } };
 		for (int s = 0; s < 2; s++)
 		{
@@ -819,7 +819,9 @@ namespace ReflectAR
 		// ---- what still shows, as a pull on the garment's nearest edge
 		Pull.Init(V2::ZeroVector, W * H);
 		const int Reach = 2;
-		const float More = 1.5f + 0.004f / PxM;                 // a little past its edge: the mask's is not exact
+		// Just past its edge: further, shoulders and sleeves looked padded. In a fast move, where the
+		// cloth is let out a moment after the picture, as much further as the shirt gets in that moment.
+		const float More = 1.f + (0.0025f + FMath::Clamp(0.02f * (In.Speed - 0.3f), 0.f, 0.015f)) / PxM;
 		int Any = 0;
 		for (int y = FMath::Max(Y0, 1); y <= FMath::Min(Y1, H - 2); y++)
 			for (int x = FMath::Max(X0, 1); x <= FMath::Min(X1, W - 2); x++)

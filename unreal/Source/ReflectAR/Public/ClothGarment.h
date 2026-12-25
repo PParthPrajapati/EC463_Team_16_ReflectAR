@@ -157,7 +157,7 @@ namespace ReflectAR
 			TArray<V3> X;
 			TSharedPtr<const FLetMesh> Mesh;
 			V3 R, U, F, ShC, Arm[2][4];
-			float Unit = 1, Sleeve = 0;
+			float Unit = 1, Sleeve = 0, Speed = 0;
 		};
 		static TArray<V3> LetOut(const FLetIn& In);
 		TSharedPtr<const FLetMesh> LetMesh;
