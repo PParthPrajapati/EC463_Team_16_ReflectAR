@@ -269,6 +269,8 @@ namespace ReflectAR
 			{
 				// what the camera sees of a hand has nothing in front of it
 				Parts[Hands + s].Push = Parts[Thumbs + s].Push = (Sleeve > 0.9f ? -0.08f : -0.12f) * u;
+				// (but hanging down it comes out of its cuff: the wrist's end stood on the front of it)
+				if (Sleeve > 0.9f) Parts[Hands + s].PushStart = 0.08f * u * Ramp(0.7f, 0.9f, -Dot(Normalized(J[s == 0 ? LM::LIndex : LM::RIndex] - J[s == 0 ? LM::LWrist : LM::RWrist]), B.Up));
 				// nor of a bare arm: held against the body, a forearm sank into the front of the garment
 				Parts[Exposed + 2 * s].Push = Parts[Exposed + 2 * s + 1].Push = -0.12f * u;
 				// (but it comes out of its sleeve: with the elbow bent the shell reached back over the cuff
