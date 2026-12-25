@@ -232,10 +232,17 @@ namespace ReflectAR
 		// the camera a length can only read short (foreshortened, and the tracker flattens depth),
 		// so a longer reading is believed readily and a shorter one only slowly, while seen side-on.
 		const float TorsoNow = FMath::Clamp(FVector3f::Distance(HipC, ShC), 0.35f, 0.75f);
+		// Folded arms draw the shoulder joints in by several centimetres, raised ones push them apart.
+		// Neither is the width to cut a garment to, so it is only measured while both arms hang. Nor is the
+		// torso's length then: raised arms take the shoulders up by 3 cm and more, and a garment cut just at
+		// that moment gathered in a band of creases across the belly once they came down.
+		auto Hangs = [this](int A, int B) { return Dot(Normalized(J[B] - J[A]), Up) < -0.7f; };
+		const bool bArmsHang = Hangs(LM::LShoulder, LM::LElbow) && Hangs(LM::RShoulder, LM::RElbow) && Hangs(LM::LElbow, LM::LWrist) && Hangs(LM::RElbow, LM::RWrist);
 		// A torso doesn't get shorter by turning round, but the tracked one does, by up to 6 cm, and the
 		// garment between chest and hips was pushed together into folds across it. The hips hang at the
-		// length last seen instead, which a shorter reading only wears down over some seconds.
-		TorsoLen = Lerp(TorsoLen, TorsoNow, bResetMeasures ? 1.f : Rate(TorsoNow > TorsoLen ? 0.03f : 0.002f));
+		// length last seen instead, which a shorter reading only wears down over some seconds (or in two,
+		// facing the camera with the arms down, when it is not the turn that makes it short).
+		TorsoLen = Lerp(TorsoLen, TorsoNow, bResetMeasures ? 1.f : Rate(TorsoNow > TorsoLen ? 0.03f : bArmsHang && bFrontal ? 0.01f : 0.002f));
 		HipC -= Up * FMath::Clamp(TorsoLen - TorsoNow, 0.f, 0.07f);
 		auto Measure = [bResetMeasures, &Rate](float& Len, float Now, float Lo, float Hi, float Prior, bool bSquare)
 		{
@@ -244,11 +251,8 @@ namespace ReflectAR
 			else if (Now > Len) Len = Lerp(Len, Now, Rate(0.05f));
 			else if (bSquare) Len = Lerp(Len, Now, Rate(0.004f));
 		};
-		// Folded arms draw the shoulder joints in by several centimetres, raised ones push them apart.
-		// Neither is the width to cut a garment to, so it is only measured while both arms hang.
-		auto Hangs = [this](int A, int B) { return Dot(Normalized(J[B] - J[A]), Up) < -0.7f; };
-		const bool bArmsHang = Hangs(LM::LShoulder, LM::LElbow) && Hangs(LM::RShoulder, LM::RElbow) && Hangs(LM::LElbow, LM::LWrist) && Hangs(LM::RElbow, LM::RWrist);
 		if (bResetMeasures || bArmsHang) Measure(ShoulderW, Seg(LM::LShoulder, LM::RShoulder), 0.25f, 0.55f, 0.62f * TorsoNow, bFrontal);
+		if (bResetMeasures || (bArmsHang && bFrontal)) CutLen = Lerp(CutLen, TorsoNow, bResetMeasures ? 1.f : Rate(0.01f));
 		Measure(HipW, Seg(LM::LHip, LM::RHip), 0.15f, 0.40f, 0.36f * TorsoNow, bFrontal);
 		Measure(HeadR, Seg(LM::LEar, LM::REar) * 0.62f, 0.075f, 0.13f, 0.f, bFrontal);
 		Measure(UpperL, Seg(LM::LShoulder, LM::LElbow), 0.18f, 0.40f, 0.5f * TorsoNow, bArmSquare[0]);

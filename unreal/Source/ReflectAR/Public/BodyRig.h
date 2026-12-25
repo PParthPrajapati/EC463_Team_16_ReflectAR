@@ -59,6 +59,7 @@ namespace ReflectAR
 		V3 Right = VRight, Up = VUp, Fwd = VFwd;     // chest frame (Right = user's right)
 		V3 PRight = VRight, PFwd = VFwd;             // pelvis frame (shares Up)
 		float ShoulderW = 0.36f, HipW = 0.22f, TorsoLen = 0.5f, HeadR = 0.1f;
+		float CutLen = 0.5f;                         // the torso's length with the arms hanging: what garments are cut to
 		float UpperL = 0.29f, UpperR = 0.29f, ForeL = 0.26f, ForeR = 0.26f;
 
 		/** Measured torso half-width relative to the generic model at FBodyShape::Levels (1 = average). */
