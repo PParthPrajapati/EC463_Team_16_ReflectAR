@@ -251,8 +251,9 @@ namespace ReflectAR
 				if (i >= Core(Exposed) && i <= Core(Head)) { Parts[i].Scale = V3::ZeroVector; continue; }   // the shells do it all
 				FPart& P = Parts[i];
 				if (!P.bTrim) { P.bTrim = true; P.Offset = i >= Covered && i < Exposed ? Offset(MaskJoints, J, i < Covered + 2 ? LM::LElbow : LM::RElbow, i < Covered + 2 ? LM::LWrist : LM::RWrist) : Body; }
-				// (a long sleeve covers the arm a hand is laid on, so there the hand is drawn without it)
-				P.Class = i >= Hands && i < Head && Sleeve > 0.9f ? NotAnArm : i >= Exposed && i < Head ? NotClothesNorHair : NotClothes;
+				// (a long sleeve covers the arm a hand is laid on, so there the hand is drawn without it; nor
+				// is the throat behind a raised thumb the thumb's)
+				P.Class = i >= Hands && i < Head ? NotAnArm : i >= Exposed && i < Head ? NotClothesNorHair : NotClothes;
 			}
 			// a face looks out over a collar, never from behind it (a chin held low sank into a stand collar)
 			Parts[Head].Push = -0.05f * u;

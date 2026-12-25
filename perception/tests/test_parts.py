@@ -43,7 +43,7 @@ class PartsTests(unittest.TestCase):
         got = Parts()(0.0, img, person, uv, vis)
         self.assertEqual(got[105, 330], ARM)
         self.assertEqual(got[105, 390], SKIN)
-        self.assertEqual(got[50, 240], SKIN)
+        self.assertEqual(got[50, 240], ARM)                  # (the face: skin that is no hand's)
         self.assertEqual(got[160, 240], WORN)
         self.assertTrue((got[person == 0] < 128).all())
 
@@ -55,6 +55,30 @@ class PartsTests(unittest.TestCase):
         got = Parts()(0.0, img, person, uv, vis)
         self.assertEqual(got[107, 316], SKIN)
         self.assertEqual(got[158, 247], ARM)
+
+    def test_a_found_hand_is_cut_out_by_its_own_points(self):
+        # the pose model has the right hand 25 px from where it is, over the other arm
+        img, person, uv, vis = figure()
+        uv[[14, 16, 20, 18, 22]] = (230, 170), (300, 120), (318, 107), (322, 112), (312, 100)
+        for im, c in ((img, SKIN_BGR), (person, 255)):
+            cv2.polylines(im, [np.int32([[200, 105], [230, 170], [300, 120], [325, 102]])], False, c, 14)
+        hand = np.zeros((21, 2))
+        for f in range(5):
+            for k in range(4):
+                hand[1 + 4 * f + k] = (304 + 7 * k, 117 - 5 * k + 2 * (f - 2))
+        hand[0] = (298, 121)
+        got = Parts()(0.0, img, person, uv + (0, 0), vis, {"right": hand})
+        self.assertEqual(got[107, 318], SKIN)
+        self.assertEqual(got[158, 247], ARM)
+        self.assertEqual(got[107, 345], ARM)                 # the arm it is laid on, past the fingers
+
+    def test_a_sleeve_cut_off_by_a_hand_is_still_the_shirt(self):
+        img, person, uv, vis = figure()
+        for im, c in ((img, SHIRT_BGR), (person, 255)):
+            cv2.line(im, (280, 105), (320, 105), c, 24)
+        cv2.line(img, (284, 90), (284, 120), SKIN_BGR, 12)   # laid over the shoulder, between the sleeve and the front
+        got = Parts()(0.0, img, person, uv, vis)
+        self.assertEqual(got[105, 303], WORN)
 
     def test_the_wall_round_a_hand_is_not_a_shirt(self):
         # the mask is a few pixels too wide: round the bare arm that takes in the wall, as pale as the shirt
@@ -72,7 +96,7 @@ class PartsTests(unittest.TestCase):
         for i in range(60):
             got = p(0.1 + i / 30, img, person, uv, vis)
         self.assertIsNotNone(got)
-        self.assertEqual(got[160, 240], SKIN)
+        self.assertEqual(got[160, 240], ARM)
         self.assertEqual(got[160, 272], WORN)
 
     def test_shirt_cut_off_by_an_arm_is_still_the_shirt(self):

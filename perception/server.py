@@ -24,7 +24,7 @@ import cv2
 
 from backend import Backend, warmup
 from blazepose import BlazePose, DET_SIZE, LM_SIZE, frame_mask
-from handpose import HandPose, HAND_SIZE, is_fist
+from handpose import HandPose, HandTracker, HandFix, HAND_SIZE, is_fist
 from depth import MonoDepth, IN_H, IN_W
 from distance import DistanceCalibrator, DistanceEstimator, RangeCheck, load_depth_calib
 from filters import RayPredictor
@@ -117,7 +117,7 @@ class Tracker:
     """Turns each frame's landmarks into the tracking message: distance, filtered joints and eye
     in the Mirror frame, the body's shape, and gestures."""
 
-    def __init__(self, cfg, args, K, W, H, depth, sensor, hands, cal):
+    def __init__(self, cfg, args, K, W, H, depth, sensor, hands, cal, hand_points=None):
         self.cfg, self.args, self.K, self.W, self.H = cfg, args, K, W, H
         self.depth, self.sensor, self.hands = depth, sensor, hands
         self.offsets = cfg["depth"]
@@ -131,6 +131,8 @@ class Tracker:
         self.arms = ArmLengths(cfg.get("arms"))
         self.parts = Parts(cfg.get("parts"))         # skin and the clothes they came in, by colour
         self.range = RangeCheck(*cfg["range_m"])
+        self.hand_points, self.found_hands = hand_points, {}      # the hands' 21 points, {side: points}
+        self.hand_fix = HandFix()
         self.fists = {}
         self.last_seen = 0.0
 
@@ -150,6 +152,9 @@ class Tracker:
             self.lost(stamp)
             return
         uv, world, vis = res["uv"], res["world"], res["vis"]
+        if self.hand_points:
+            self.found_hands = self.hand_points(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), uv, [s for s, (w, _) in SIDES.items() if vis[w] > 0.5])
+        seen, uv = uv, self.hand_fix(stamp, uv, self.found_hands)
         samples = [self.depth.sample(*uv[i], self.W, self.H) for i in TORSO if vis[i] > 0.5]
         dist = self.distance(cue, [s for s in samples if s], stamp)
         if self.calib is not None:
@@ -167,7 +172,7 @@ class Tracker:
                                              uv, P_c, vis, self.K.fx, self.K.fy)
         if self.arms.used is not None:
             msg["arms"] = np.round(self.arms.used, 4).tolist()
-        self.fists = self.hands.submit(frame, self._raised_hands(uv, vis, P_m))
+        self.fists = self.hands.submit(frame, self._raised_hands(seen, vis, P_m))
         d = self.distance
         msg.update(tracked=True, range=self.range(dist), dist=dist,
                    joints=np.round(P_m, 4).ravel().tolist(),
@@ -176,7 +181,7 @@ class Tracker:
                    eye=np.round(eye, 4).tolist(),
                    eye_vel=np.round(eye_v, 3).tolist(),
                    z_skel=round(d.z_skel, 3), z_da=round(d.z_da or 0.0, 3), scale=round(d.scale, 3))
-        self._gestures(msg, stamp, P_m, vis, uv)
+        self._gestures(msg, stamp, P_m, vis, seen)
         self.last_seen = stamp
 
     def _joints(self, uv, world, vis, dist):
@@ -236,6 +241,9 @@ class Tracker:
             self.distance.reset()
             self.parts.reset()
             self.arms.reset()
+            if self.hand_points:
+                self.hand_points.reset()
+            self.hand_fix.reset()
 
 
 def write_snapshot(path, frame, res, msg, fists):
@@ -303,7 +311,8 @@ def main():
           f"from {[p['d'] for p in cal['points']]} m")
     net = Streamer(cfg["net"]["host"], cfg["net"]["port"], cfg["net"]["image_width"],
                    args.latency_log, cfg["net"].get("mirror_port", 0))
-    tracker = Tracker(cfg, args, K, W, H, depth, sensor, hands, cal)
+    # (its own copy of the model: the fists' runs on another thread)
+    tracker = Tracker(cfg, args, K, W, H, depth, sensor, hands, cal, HandTracker(HandPose(backend), wait_s=0.012))
     gest = tracker.gest
     # exposure -> frame delivered to us (RealSense frames already carry their exposure time)
     cam_lat = (cc.get("realsense", {}) if sensor else cc).get("latency_s", 0.0)
@@ -346,7 +355,7 @@ def main():
         mask = None
         if msg["tracked"] and mask_w:
             m = frame_mask(res, W, H, mask_w)
-            labelled = tracker.parts(stamp, frame, m, res["uv"], res["vis"])
+            labelled = tracker.parts(stamp, frame, m, res["uv"], res["vis"], tracker.found_hands)
             msg["parts"] = labelled is not None      # whether the mask says which pixels are skin and which clothes
             mask = (t_cap, m if labelled is None else labelled)
         net.push(msg, None if args.no_image else (t_cap, frame), mask)

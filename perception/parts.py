@@ -11,6 +11,8 @@ SKIN, ARM, OTHER, EDGE, WORN = 255, 235, 200, 165, 150          # values in the 
 L_SH, R_SH, L_HIP, R_HIP = 11, 12, 23, 24
 FACE = (2, 5, 10, 9)                                 # eyes and mouth corners
 ARMS = ((13, 15, 19), (14, 16, 20))                  # elbow, wrist, index
+FINGERS = ((1, 2, 3, 4), (5, 6, 7, 8), (9, 10, 11, 12), (13, 14, 15, 16), (17, 18, 19, 20))      # of the hand model's 21 points
+PALM = (0, 1, 5, 9, 13, 17)
 
 
 def chroma(bgr):
@@ -39,8 +41,9 @@ class Parts:
             return was
         return was + rate * (now - was)
 
-    def __call__(self, t, bgr, person, uv, vis):
-        """person: 0..255 mask, any size of bgr's shape; uv in bgr's pixels. The labelled mask at
+    def __call__(self, t, bgr, person, uv, vis, hands=None):
+        """person: 0..255 mask, any size of bgr's shape; uv in bgr's pixels, and the hands'
+        21 points, {side: points}, of those that were found (handpose.HandTracker). The labelled mask at
         person's size, or None where skin and clothes are too alike to tell apart."""
         h, w = person.shape
         s = w / bgr.shape[1]
@@ -128,6 +131,9 @@ class Parts:
         cv2.fillConvexPoly(seed, cv2.convexHull(q.astype(np.int32)), 1)
         for p in q0:
             cv2.circle(seed, (int(p[0]), int(p[1])), int(max(0.12 * np.linalg.norm(up), 3)), 1, -1)
+        # (a hand laid on the shoulder cuts the sleeve off from it: that lies along the upper arm)
+        for p, (e, _, _) in zip(q0, ARMS):
+            cv2.line(seed, tuple(np.int32(p).tolist()), tuple(np.int32(p + 0.6 * (u[e] - p)).tolist()), 1, max(int(0.3 * np.linalg.norm(u[e] - p)), 1))
         real = np.zeros(lab.max() + 1, np.uint8)
         real[np.unique(lab[seed > 0])] = 1
         # (or what an arm laid across it cut off: a good piece, close to the torso, not a rim)
@@ -141,16 +147,41 @@ class Parts:
         out[(worn > 0) & (near == 0)] = EDGE
         # A hand laid on the other arm is not to be taken for one with it: a long sleeve covers that arm
         # and not the hand. What lies along an arm, and not where a hand is, is the arm's.
+        # Nor is the face or throat: a thumb held up under the chin drew that over the garment's collar.
         arm = np.zeros((h, w), np.uint8)
+        hand = np.zeros((h, w), np.uint8)
         tall = float(np.linalg.norm(up))
         for shoulder, (e, wr, _) in zip((L_SH, R_SH), ARMS):
             cv2.polylines(arm, [np.int32([u[shoulder], u[e], u[wr]])], False, 1, max(int(0.48 * tall), 1))
-        for (e, wr, k), pinky, thumb in zip(ARMS, (17, 18), (21, 22)):
+        thin = 1
+        for (e, wr, k), pinky, thumb, side in zip(ARMS, (17, 18), (21, 22), ("left", "right")):
+            p = (hands or {}).get(side)
+            if p is not None:                        # finger by finger, and the wrist it comes out of the cuff by
+                p = np.asarray(p, np.float32) * s
+                long = float(max(np.linalg.norm(p[9] - p[0]), 0.8 * np.linalg.norm(p[5] - p[17]), 2.0))
+                wide = max(int(0.32 * long), 2)
+                cv2.fillConvexPoly(hand, cv2.convexHull(np.int32(p[list(PALM)])), 1)
+                for f in (*FINGERS, (*PALM, 0)):
+                    cv2.polylines(hand, [np.int32(p[list(f)])], False, 1, wide)
+                back = u[e] - p[0]
+                cv2.line(hand, tuple(np.int32(p[0]).tolist()), tuple(np.int32(p[0] + back * min(0.35 * long / max(float(np.linalg.norm(back)), 1.0), 1.0)).tolist()), 1, max(int(0.6 * long), 2))
+                thin = max(thin, int(0.16 * long))
+                continue
             wide = max(0.3 * tall, 1.4 * float(np.linalg.norm(u[k] - u[wr])))
             tips = [2.1 * u[k] - 1.1 * u[wr], u[wr], 1.9 * u[pinky] - 0.9 * u[wr], u[wr], 1.5 * u[thumb] - 0.5 * u[wr]]
-            cv2.polylines(arm, [np.int32(tips)], False, 0, max(int(wide), 1))
+            cv2.polylines(hand, [np.int32(tips)], False, 1, max(int(wide), 1))
         # (a small piece on its own is a finger spread wider than that)
-        n, lab, st, _ = cv2.connectedComponentsWithStats(((out == SKIN) & (arm > 0)).astype(np.uint8), connectivity=4)
+        rest = ((out == SKIN) & (hand == 0)).astype(np.uint8)
+        _, lab = cv2.connectedComponents(cv2.erode(rest, np.ones((3, 3), np.uint8)), connectivity=4)
+        face = np.zeros((h, w), np.uint8)
+        cv2.fillConvexPoly(face, cv2.convexHull(np.int32(u[[0, *FACE]])), 1)
+        face = np.unique(lab[face > 0])
+        face = cv2.dilate(np.isin(lab, face[face > 0]).astype(np.uint8), np.ones((3, 3), np.uint8))
+        arm = rest & (arm | face)
+        if thin > 1:                                 # (nor is a rim along a finger the arm's)
+            k = np.ones((thin, thin), np.uint8)
+            arm &= cv2.dilate(cv2.erode(arm, k), k)
+        n, lab, st, _ = cv2.connectedComponentsWithStats(arm, connectivity=4)
         big = st[:, cv2.CC_STAT_AREA] > 0.004 * tall * tall + 0.0015 * w * h
         big[0] = False
         out[big[lab]] = ARM
