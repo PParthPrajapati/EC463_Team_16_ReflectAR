@@ -107,7 +107,18 @@ class Parts:
         out[(out == SKIN) & rim & (d < 0.9) & (lum > 1.4 * self.skin[2])] = EDGE
         # specks of skin colour, on a belt or along a hem, are no hand
         n, lab, st, _ = cv2.connectedComponentsWithStats((out == SKIN).astype(np.uint8), connectivity=4)
-        out[(out == SKIN) & (st[:, cv2.CC_STAT_AREA] < 0.0008 * w * h)[lab]] = OTHER
+        few = st[:, cv2.CC_STAT_AREA] < 0.0008 * w * h
+        # (nor is a longer piece of a dark belt: with no hand seen near it, or darker than hands are)
+        hands_at = np.zeros((h, w), np.uint8)
+        for i in range(15, 23):
+            cv2.circle(hands_at, (int(u[i, 0]), int(u[i, 1])), max(int(0.035 * w), 1), 1, -1)
+        size = st[:, cv2.CC_STAT_AREA]
+        belt = np.bincount(lab[(below > 0) & (above > 0)], minlength=n) / size
+        light = np.bincount(lab.ravel(), lum.ravel(), n) / size / self.skin[2]
+        few |= (belt > 0.3) & (light < 0.75) & (np.bincount(lab[hands_at > 0], minlength=n) == 0)
+        few |= (belt > 0.12) & (light < 0.4)
+        few[0] = False
+        out[(out == SKIN) & few[lab]] = OTHER
         # light on the hair, a belt's buckle: only the shirt itself is the shirt
         head = np.zeros((h, w), np.uint8)
         c = (u[7] + u[8]) / 2

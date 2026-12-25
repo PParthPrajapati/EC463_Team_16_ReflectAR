@@ -123,6 +123,14 @@ class PartsTests(unittest.TestCase):
         got = Parts()(0.0, img, person, uv, vis)
         self.assertEqual(got[245, 247], OTHER)
 
+    def test_a_dark_belt_below_the_hem_is_not_a_hand(self):
+        img, person, uv, vis = figure()
+        cv2.rectangle(img, (205, 226), (275, 262), (16, 18, 20), -1)
+        cv2.rectangle(person, (205, 226), (275, 262), 255, -1)
+        cv2.rectangle(img, (212, 226), (268, 231), tuple(int(0.35 * c) for c in SKIN_BGR), -1)
+        got = Parts()(0.0, img, person, uv, vis)
+        self.assertEqual(np.isin(got[226:235, 212:268], (SKIN, ARM)).sum(), 0)
+
     def test_nothing_told_apart_when_the_shirt_is_the_colour_of_skin(self):
         img, person, uv, vis = figure(shirt=SKIN_BGR)
         self.assertIsNone(Parts()(0.0, img, person, uv, vis))
