@@ -238,13 +238,16 @@ namespace ReflectAR
 		// that moment gathered in a band of creases across the belly once they came down.
 		auto Hangs = [this](int A, int B) { return Dot(Normalized(J[B] - J[A]), Up) < -0.7f; };
 		const bool bArmsHang = Hangs(LM::LShoulder, LM::LElbow) && Hangs(LM::RShoulder, LM::RElbow) && Hangs(LM::LElbow, LM::LWrist) && Hangs(LM::RElbow, LM::RWrist);
+		// Hands held together before the hips hide them. What is read of the torso then is no measurement.
+		auto Before = [this](int W) { const V3 D = J[W] - HipC; return FMath::Abs(Dot(D, Right)) < 0.15f && FMath::Abs(Dot(D, Up)) < 0.25f; };
+		const bool bHipsHidden = Before(LM::LWrist) || Before(LM::RWrist);
 		// A torso doesn't get shorter by turning round, but the tracked one does, by up to 6 cm, and the
 		// garment between chest and hips was pushed together into folds across it. The hips hang at the
 		// length last seen instead, which a shorter reading only wears down over some seconds (or in two,
 		// facing the camera with the arms down, when it is not the turn that makes it short).
 		// Arms held in front of the hips hide them, and leaning in takes them out of the picture: they are
 		// then tracked up to 25 cm too high, and all of that is made good or the garment crumples in between.
-		TorsoLen = Lerp(TorsoLen, TorsoNow, bResetMeasures ? 1.f : Rate(TorsoNow > TorsoLen ? 0.03f : bArmsHang && bFrontal ? 0.01f : 0.002f));
+		if (bResetMeasures || !bHipsHidden || TorsoNow > TorsoLen) TorsoLen = Lerp(TorsoLen, TorsoNow, bResetMeasures ? 1.f : Rate(TorsoNow > TorsoLen ? 0.03f : bArmsHang && bFrontal ? 0.01f : 0.002f));
 		HipC -= Up * FMath::Clamp(TorsoLen - TorsoNow, 0.f, 0.25f);
 		auto Measure = [bResetMeasures, &Rate](float& Len, float Now, float Lo, float Hi, float Prior, bool bSquare)
 		{
@@ -254,7 +257,7 @@ namespace ReflectAR
 			else if (bSquare) Len = Lerp(Len, Now, Rate(0.004f));
 		};
 		if (bResetMeasures || bArmsHang) Measure(ShoulderW, Seg(LM::LShoulder, LM::RShoulder), 0.25f, 0.55f, 0.62f * TorsoNow, bFrontal);
-		if (bResetMeasures || (bArmsHang && bFrontal)) CutLen = Lerp(CutLen, TorsoNow, bResetMeasures ? 1.f : Rate(0.01f));
+		if (bResetMeasures || (bArmsHang && bFrontal && !bHipsHidden)) CutLen = Lerp(CutLen, TorsoNow, bResetMeasures ? 1.f : Rate(0.01f));
 		Measure(HipW, Seg(LM::LHip, LM::RHip), 0.15f, 0.40f, 0.36f * TorsoNow, bFrontal);
 		Measure(HeadR, Seg(LM::LEar, LM::REar) * 0.62f, 0.075f, 0.13f, 0.f, bFrontal);
 		Measure(UpperL, Seg(LM::LShoulder, LM::LElbow), 0.18f, 0.40f, 0.5f * TorsoNow, bArmSquare[0]);
