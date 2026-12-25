@@ -33,6 +33,7 @@ from gestures import Gestures, SIDES
 from arms import ArmLengths
 from bodyshape import BodyShape
 from parts import Parts
+from torso import TorsoDepth, turned
 from transport import Streamer
 from webcam import Camera
 import realsense
@@ -129,6 +130,7 @@ class Tracker:
         self.gest = Gestures(cfg["gestures"])
         self.shape = BodyShape(cfg.get("shape")) if sensor else None    # the user's build, from measured depth
         self.arms = ArmLengths(cfg.get("arms"))
+        self.torso = TorsoDepth(cfg.get("torso"))
         self.parts = Parts(cfg.get("parts"))         # skin and the clothes they came in, by colour
         self.range = RangeCheck(*cfg["range_m"])
         self.hand_points, self.found_hands = hand_points, {}      # the hands' 21 points, {side: points}
@@ -160,7 +162,7 @@ class Tracker:
         if self.calib is not None:
             self.calib.add(*self.distance.raw)
 
-        P_c = self.arms(stamp, self._joints(uv, world, vis, dist), vis)
+        P_c = self.arms(stamp, self._joints(stamp, uv, world, vis, dist), vis)
         # filtered in the camera's frame, where depth noise and pixel noise are separate
         P_f, V_f = self.f_joints(P_c, stamp, vis)
         P_m, V_m = self.to_mirror(P_f), self.to_mirror.direction(V_f)
@@ -184,7 +186,7 @@ class Tracker:
         self._gestures(msg, stamp, P_m, vis, seen)
         self.last_seen = stamp
 
-    def _joints(self, uv, world, vis, dist):
+    def _joints(self, t, uv, world, vis, dist):
         """Camera-frame joints: depth from BlazePose's relative z, x/y back-projected from the
         pixels, so the 3D skeleton always lands exactly on the person in the image."""
         K, off = self.K, self.offsets
@@ -195,15 +197,22 @@ class Tracker:
             hip_off = self.shape.hip_offset(hip_half, off["torso_surface_offset_m"])
             # measured depth wherever the joint's pixel lands on the body near where BlazePose
             # puts it; the relative-z guess fills joints that are hidden or off the depth map
+            own, seen = {}, np.zeros(len(Z), bool)
             for i in range(len(Z)):
                 # (BlazePose flattens an arm pointed at the camera: the hand is up to half a metre nearer
                 # than it says, and nothing else is in front of a hand that is seen)
                 near = {"near": 0.65} if i in HANDS else {}
                 z = self.depth.joint(*uv[i], self.W, self.H, Z[i], **near) if vis[i] > 0.5 else None
-                if z is not None:
+                if i in TORSO:
+                    own[i] = z
+                elif z is not None:
+                    seen[i] = True
                     Z[i] = z + (off["face_surface_offset_m"] if i in FACE else
-                                hip_off if i in (L_HIP, R_HIP) else
-                                off["torso_surface_offset_m"] if i in TORSO else off["limb_surface_offset_m"])
+                                off["limb_surface_offset_m"])
+            front = self.torso(t, uv, vis, dist, lambda us, vs: self.depth.line(us, vs, self.W, self.H), K, [own[i] for i in TORSO])
+            if front is not None:
+                Z[list(TORSO)] = front + np.array([off["torso_surface_offset_m"]] * 2 + [hip_off] * 2)
+                Z = turned(Z, world, seen)
         return np.stack([(uv[:, 0] - K.cx) * Z / K.fx, (uv[:, 1] - K.cy) * Z / K.fy, Z], axis=1)
 
     @staticmethod
@@ -241,6 +250,7 @@ class Tracker:
             self.distance.reset()
             self.parts.reset()
             self.arms.reset()
+            self.torso.reset()
             if self.hand_points:
                 self.hand_points.reset()
             self.hand_fix.reset()
