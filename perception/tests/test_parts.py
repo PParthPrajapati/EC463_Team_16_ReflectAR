@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from parts import EDGE, OTHER, SKIN, WORN, Parts
+from parts import ARM, EDGE, OTHER, SKIN, WORN, Parts
 
 W, H = 480, 270
 SKIN_BGR, SHIRT_BGR, WALL_BGR, HAIR_BGR = (70, 95, 150), (225, 215, 210), (205, 210, 212), (25, 25, 28)
@@ -41,10 +41,20 @@ class PartsTests(unittest.TestCase):
     def test_skin_and_shirt(self):
         img, person, uv, vis = figure()
         got = Parts()(0.0, img, person, uv, vis)
-        self.assertEqual(got[105, 350], SKIN)
+        self.assertEqual(got[105, 330], ARM)
+        self.assertEqual(got[105, 390], SKIN)
         self.assertEqual(got[50, 240], SKIN)
         self.assertEqual(got[160, 240], WORN)
         self.assertTrue((got[person == 0] < 128).all())
+
+    def test_a_hand_on_the_other_arm_is_told_from_it(self):
+        img, person, uv, vis = figure()
+        uv[[14, 16, 20, 18, 22]] = (230, 170), (300, 120), (318, 107), (322, 112), (312, 100)      # the right hand on the left upper arm
+        for im, c in ((img, SKIN_BGR), (person, 255)):
+            cv2.polylines(im, [np.int32([[200, 105], [230, 170], [300, 120], [325, 102]])], False, c, 14)
+        got = Parts()(0.0, img, person, uv, vis)
+        self.assertEqual(got[107, 316], SKIN)
+        self.assertEqual(got[158, 247], ARM)
 
     def test_the_wall_round_a_hand_is_not_a_shirt(self):
         # the mask is a few pixels too wide: round the bare arm that takes in the wall, as pale as the shirt

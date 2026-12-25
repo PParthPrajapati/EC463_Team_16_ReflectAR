@@ -7,8 +7,8 @@ namespace ReflectAR
 	static constexpr float ArmMargin = 0.03f, HandMargin = 0.035f, HeadMargin = 0.05f;
 	// how much further from the viewer the torso, thighs and sleeved arms are drawn (m, same span)
 	static constexpr float SetBack = 0.04f;
-	// least mask values of a part's own pixels (perception/parts.py: 255 skin, 200 hair and trousers, 165 undecided, 150 the user's shirt)
-	static constexpr float NotClothes = 0.69f, NotClothesNorHair = 0.89f;
+	// least mask values of a part's own pixels (perception/parts.py: 255 skin, 235 an arm's, 200 hair and trousers, 165 undecided, 150 the user's shirt)
+	static constexpr float NotClothes = 0.69f, NotClothesNorHair = 0.89f, NotAnArm = 0.96f;
 
 	struct FLegSeg { int a, b; float r; };
 	static const FLegSeg LegSegs[4] =
@@ -251,7 +251,8 @@ namespace ReflectAR
 				if (i >= Core(Exposed) && i <= Core(Head)) { Parts[i].Scale = V3::ZeroVector; continue; }   // the shells do it all
 				FPart& P = Parts[i];
 				if (!P.bTrim) { P.bTrim = true; P.Offset = i >= Covered && i < Exposed ? Offset(MaskJoints, J, i < Covered + 2 ? LM::LElbow : LM::RElbow, i < Covered + 2 ? LM::LWrist : LM::RWrist) : Body; }
-				P.Class = i >= Exposed && i < Head ? NotClothesNorHair : NotClothes;
+				// (a long sleeve covers the arm a hand is laid on, so there the hand is drawn without it)
+				P.Class = i >= Hands && i < Head && Sleeve > 0.9f ? NotAnArm : i >= Exposed && i < Head ? NotClothesNorHair : NotClothes;
 			}
 			// a face looks out over a collar, never from behind it (a chin held low sank into a stand collar)
 			Parts[Head].Push = -0.05f * u;

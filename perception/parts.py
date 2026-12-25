@@ -7,7 +7,7 @@ middle of the torso, the skin's from the face, and each pixel goes to the nearer
 import cv2
 import numpy as np
 
-SKIN, OTHER, EDGE, WORN = 255, 200, 165, 150                    # values in the mask sent to the renderer (> 127: the person)
+SKIN, ARM, OTHER, EDGE, WORN = 255, 235, 200, 165, 150          # values in the mask sent to the renderer (> 127: the person)
 L_SH, R_SH, L_HIP, R_HIP = 11, 12, 23, 24
 FACE = (2, 5, 10, 9)                                 # eyes and mouth corners
 ARMS = ((13, 15, 19), (14, 16, 20))                  # elbow, wrist, index
@@ -139,4 +139,19 @@ class Parts:
         real[0] = 0
         near = cv2.dilate(real[lab], np.ones((k.shape[0] + 2,) * 2, np.uint8))
         out[(worn > 0) & (near == 0)] = EDGE
+        # A hand laid on the other arm is not to be taken for one with it: a long sleeve covers that arm
+        # and not the hand. What lies along an arm, and not where a hand is, is the arm's.
+        arm = np.zeros((h, w), np.uint8)
+        tall = float(np.linalg.norm(up))
+        for shoulder, (e, wr, _) in zip((L_SH, R_SH), ARMS):
+            cv2.polylines(arm, [np.int32([u[shoulder], u[e], u[wr]])], False, 1, max(int(0.48 * tall), 1))
+        for (e, wr, k), pinky, thumb in zip(ARMS, (17, 18), (21, 22)):
+            wide = max(0.3 * tall, 1.4 * float(np.linalg.norm(u[k] - u[wr])))
+            tips = [2.1 * u[k] - 1.1 * u[wr], u[wr], 1.9 * u[pinky] - 0.9 * u[wr], u[wr], 1.5 * u[thumb] - 0.5 * u[wr]]
+            cv2.polylines(arm, [np.int32(tips)], False, 0, max(int(wide), 1))
+        # (a small piece on its own is a finger spread wider than that)
+        n, lab, st, _ = cv2.connectedComponentsWithStats(((out == SKIN) & (arm > 0)).astype(np.uint8), connectivity=4)
+        big = st[:, cv2.CC_STAT_AREA] > 0.004 * tall * tall + 0.0015 * w * h
+        big[0] = False
+        out[big[lab]] = ARM
         return np.where(person > 127, out, person // 2)
