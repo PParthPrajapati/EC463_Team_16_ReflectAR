@@ -576,6 +576,14 @@ namespace ReflectAR
 				const V3 Dv = ((X[a] - Prev[a]) - (X[b] - Prev[b])) * FMath::Lerp(Rub[0], Rub[1], FMath::Max(ArmW[a], ArmW[b]));
 				Prev[a] += Dv; Prev[b] -= Dv;
 			}
+			// What pushes the cloth aside moves it, but doesn't throw it: the body steps with the camera's
+			// pictures, and a push of a centimetre in one substep was taken for a speed of metres a second.
+			// The cloth flew off, was caught by its neighbours, and its folds collapsed and formed anew.
+			auto Rest = [this](int i, const V3& P, const V3& Nn, float Push)
+			{
+				const float Out = Dot(P - Prev[i], Nn);
+				if (Out > 0.f) Prev[i] += Nn * FMath::Min(Out, Push);
+			};
 			// sewn-on regions follow the body; the rest collides with it, on a leash
 			for (int i = 0; i < N; i++)
 			{
@@ -596,6 +604,7 @@ namespace ReflectAR
 						{
 							const float Dist = FMath::Sqrt(Dd);
 							P += Nrm * ((R - Dist) / Dist);
+							Rest(i, P, Nrm / Dist, R - Dist);
 							// friction: kill some tangential motion while in contact
 							const V3 Vel = P - Prev[i];
 							const V3 Vn = Nrm * (Dot(Vel, Nrm) / Dd);
@@ -603,8 +612,10 @@ namespace ReflectAR
 						}
 					}
 					// the torso last: where an arm presses into a wide body, the cloth stays outside the body
+					const V3 Before = P;
 					if (CollideTorso(P, Nrm))
 					{
+						Rest(i, P, Nrm, Dot(P - Before, Nrm));
 						const V3 Vel = P - Prev[i];
 						Prev[i] += (Vel - Nrm * Dot(Vel, Nrm)) * Friction;
 					}
