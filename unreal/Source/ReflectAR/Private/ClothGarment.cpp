@@ -332,6 +332,10 @@ namespace ReflectAR
 			const FBoneWeights& Bw = W[i];
 			Target[i] = SkinM[Bw.Bone[0]].Apply(R[i]) * Bw.W[0] + SkinM[Bw.Bone[1]].Apply(R[i]) * Bw.W[1]
 				+ SkinM[Bw.Bone[2]].Apply(R[i]) * Bw.W[2] + SkinM[Bw.Bone[3]].Apply(R[i]) * Bw.W[3];
+			// a collar is cut straight above the shoulders, but a neck leans forward: it goes with the
+			// neck, or seen from the side its back stands off the nape by a hand's width. (Its front a little less
+			// so: that is wide of the throat to begin with.)
+			if (R[i].Y > Built.L + 0.04f * Built.u) Target[i] += NeckLean * (Ramp(0.04f, 0.1f, (R[i].Y - Built.L) / Built.u) * Lerp(1.f, 0.75f, Ramp(-0.02f, 0.05f, R[i].Z / Built.u)));
 		}
 	}
 
@@ -358,10 +362,9 @@ namespace ReflectAR
 		Colliders.Emplace(J[LM::RShoulder], J[LM::RElbow], 0.043f * u);
 		Colliders.Emplace(J[LM::LElbow], J[LM::LWrist], 0.036f * u);
 		Colliders.Emplace(J[LM::RElbow], J[LM::RWrist], 0.036f * u);
-		// neck, clear of the yoke. Straight up from the middle of the shoulders, where a collar is cut
-		// to sit, for the height of a collar: led to the head, which is forward of the shoulders and
-		// seldom centred, it pressed into one side of the collar and crumpled the band there.
-		Colliders.Emplace(Body.ShC + Body.Up * 0.05f * u, Body.ShC + Body.Up * 0.19f * u, 0.05f * u);
+		// neck, clear of the yoke, for the height of a collar and leaning as the collar does: led to
+		// the head itself it pressed into one side of the collar and crumpled the band there.
+		Colliders.Emplace(Body.ShC + Body.Up * 0.05f * u + NeckLean * 0.2f, Body.ShC + Body.Up * 0.19f * u + NeckLean, 0.05f * u);
 	}
 
 	void FClothGarment::Outline(TArray<FCapsuleB>& Into) const
@@ -438,6 +441,9 @@ namespace ReflectAR
 		Prepare(Now);
 		if (!bHasMesh) return;
 		const double T0 = FPlatformTime::Seconds();
+		// (0.4: a collar's rim is two fifths of the way from the shoulder joints up to the ears)
+		const V3 Lean = ProjectOnPlane(Body.HeadC - Body.ShC, Body.Up) * 0.4f;
+		NeckLean = LerpV(NeckLean, Lean * FMath::Min(1.f, 0.06f * Body.Unit() / FMath::Max(Lean.Size(), 1e-4f)), bSimInit ? 1.f - FMath::Exp(-Dt / 0.2f) : 1.f);
 		SkinTargets();
 		EaseRefit(Dt);
 		BuildColliders();

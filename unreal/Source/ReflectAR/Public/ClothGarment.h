@@ -62,6 +62,8 @@ namespace ReflectAR
 
 		/** How far the cloth may stand off the body (ease plus drape), with a little to spare. */
 		float Room() const { return (Spec.Ease + 0.03f * Spec.Drape + 0.01f) * Body.Unit(); }
+		/** How far the neck stands forward (or aside) of the middle of the shoulders at a collar's rim, metres. */
+		V3 NeckLean = V3::ZeroVector;
 		/** Where the garment covers the torso: its torso and shoulder colliders grown by Room(). */
 		void Outline(TArray<FCapsuleB>& Into) const;
 

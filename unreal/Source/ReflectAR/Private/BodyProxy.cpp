@@ -110,12 +110,12 @@ namespace ReflectAR
 		// (an open neckline shows the chest inside it, which nothing else stands in for: there it
 		// still starts at the shoulder joints)
 		const bool bOpenNeck = Garment && Garment->Spec.Neck == ENeckline::VNeck;
-		const V3 NeckA = B.ShC + B.Up * (bOpenNeck ? 0.f : FMath::Max(Rim - 0.035f * u, 0.03f * u)), HeadB = B.HeadC - B.Up * 0.05f * u;
+		const V3 NeckA = B.ShC + B.Up * (bOpenNeck ? 0.f : FMath::Max(Rim - 0.035f * u, 0.03f * u)) + (Garment ? Garment->NeckLean * 0.5f : V3::ZeroVector), HeadB = B.HeadC - B.Up * 0.05f * u;
 		// The head is forward of the shoulders, so led straight to it the neck came out through the front
 		// of the collar and hid it. Its upper end is moved back along its line of sight instead, to the
 		// shoulders' distance: on screen it stays on the user's neck.
 		const V3 Sight = Normalized(HeadB - B.CamPos);
-		const V3 NeckB = HeadB + Sight * FMath::Clamp(Dot(B.ShC - HeadB, Sight), 0.f, 0.15f * u);
+		const V3 NeckB = HeadB + Sight * FMath::Clamp(Dot(B.ShC - HeadB, Sight), 0.f, 0.35f * u);
 		Place(Parts[Neck], NeckA, NeckB, 0.045f * u, 0.045f * u, B.Fwd);
 		// A neck is wider than that stand-in and rarely straight above the shoulders' centre, and a
 		// collar's opening is wider still: beside the stand-in the inside of the collar's back showed
