@@ -516,6 +516,11 @@ namespace ReflectAR
 			ColBound[c] = Rr * Rr;
 		}
 		const float SkinRate = h * 60.f;
+		// Threads rubbing on each other: how much of the difference in speed between two neighbours goes
+		// in one substep. A push (an arm drawn across the chest) otherwise ran on through the whole front
+		// as waves for a second. It slows neither the garment as a whole nor a fold that is still forming
+		// for long. Sleeves have less of it: they must drop back down the arm quickly.
+		const float Rub[2] = { 0.5f * (1.f - FMath::Exp(-RubTorso * h)), 0.5f * (1.f - FMath::Exp(-RubSleeve * h)) };
 		// how far a sewn-on vertex is pulled to the body in one substep: the same in every substep
 		SkinBlend.SetNumUninitialized(N, EAllowShrinking::No);
 		for (int i = 0; i < N; i++) SkinBlend[i] = SkinK[i] > 0.f ? 1.f - FMath::Pow(1.f - SkinK[i], SkinRate) : 0.f;
@@ -552,6 +557,12 @@ namespace ReflectAR
 				const float Dl = -(Len - BRest[k]) / (2.f + AB);
 				const V3 Corr = D * (Dl / Len);
 				X[a] += Corr; X[b] -= Corr;
+			}
+			for (int k = 0; k < EA.Num(); k++)
+			{
+				const int a = EA[k], b = EB[k];
+				const V3 Dv = ((X[a] - Prev[a]) - (X[b] - Prev[b])) * FMath::Lerp(Rub[0], Rub[1], FMath::Max(ArmW[a], ArmW[b]));
+				Prev[a] += Dv; Prev[b] -= Dv;
 			}
 			// sewn-on regions follow the body; the rest collides with it, on a leash
 			for (int i = 0; i < N; i++)
