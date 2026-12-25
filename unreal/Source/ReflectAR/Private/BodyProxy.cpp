@@ -262,6 +262,9 @@ namespace ReflectAR
 			// (a collar leaning with the neck leans away from a viewer behind it, into the neck)
 			Parts[Neck].Push += 0.03f * u * Behind;
 			Parts[NeckShell].Push += 0.035f * u * Behind;
+			// An open neckline shows what is really in it, the user's own collar included: trimmed to
+			// skin there, the inside of the garment's back filled the V up to the throat.
+			if (bOpenNeck) Parts[Neck].Class = Parts[NeckShell].Class = 0.52f;
 			for (int s = 0; s < 2; s++)
 			{
 				// what the camera sees of a hand has nothing in front of it
