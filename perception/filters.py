@@ -145,3 +145,30 @@ class RayPredictor:
 
     def reset(self):
         self.f.reset()
+
+
+class BodyPredictor(RayPredictor):
+    """RayPredictor for a whole skeleton, with the hips filtered as seen from the shoulders.
+
+    Under a shirt, behind crossed or lifted arms, the pose model's hips flip to and fro by 5-13 px on
+    somebody standing still, which reads as a jump of 25 mm at a speed that opens the gate. A torso
+    cannot stretch or swing like that: the hips go where the shoulders go, at once, and what they do
+    apart from them (a lean, a turn) is slower and is given `hips`, a filter for a noisier point.
+    """
+    SHOULDERS, HIPS = (11, 12), (23, 24)
+
+    def __init__(self, hips=None, **kw):
+        super().__init__(**kw)
+        self.h = PosePredictor(**{**kw, "meas_std": (0.012, 0.012, 0.02), "gate_speed": (0.2, 0.5), **(hips or {})})
+
+    def __call__(self, p, t, vis=None):
+        p = np.asarray(p, np.float64)
+        q, v = super().__call__(p, t, vis)
+        s, h = list(self.SHOULDERS), list(self.HIPS)
+        r, rv = self.h(p[h] - p[s].mean(axis=0), t, None if vis is None else np.asarray(vis)[h])
+        q[h], v[h] = q[s].mean(axis=0) + r, v[s].mean(axis=0) + rv
+        return q, v
+
+    def reset(self):
+        super().reset()
+        self.h.reset()

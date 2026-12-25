@@ -27,7 +27,7 @@ from blazepose import BlazePose, DET_SIZE, LM_SIZE, frame_mask
 from handpose import HandPose, HandTracker, HandFix, HAND_SIZE, is_fist
 from depth import MonoDepth, IN_H, IN_W
 from distance import DistanceCalibrator, DistanceEstimator, RangeCheck, load_depth_calib
-from filters import RayPredictor
+from filters import BodyPredictor, RayPredictor
 from geometry import Intrinsics, skeleton_distance, CameraToMirror
 from gestures import Gestures, SIDES
 from arms import ArmLengths
@@ -125,7 +125,7 @@ class Tracker:
         self.to_mirror = CameraToMirror(cfg["camera_pose"])
         self.distance = DistanceEstimator(cal, cfg["depth"], sensor)
         self.calib = DistanceCalibrator(args.calib_dist, cal) if args.calib_dist else None
-        self.f_joints = RayPredictor(**cfg["filters"]["joints"])
+        self.f_joints = BodyPredictor(**cfg["filters"]["joints"])
         self.f_eye = RayPredictor(**cfg["filters"]["eye"])
         self.gest = Gestures(cfg["gestures"])
         self.shape = BodyShape(cfg.get("shape")) if sensor else None    # the user's build, from measured depth

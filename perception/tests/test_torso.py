@@ -1,4 +1,4 @@
-"""The torso's depth off its whole front (torso.py)."""
+"""The torso's depth off its whole front (torso.py), and hips that go with the shoulders (filters.BodyPredictor)."""
 import os
 import sys
 import unittest
@@ -6,6 +6,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from filters import BodyPredictor, RayPredictor
 from geometry import Intrinsics
 from torso import JOINTS, TorsoDepth, turned
 
@@ -80,6 +81,35 @@ class TorsoTests(unittest.TestCase):
         np.testing.assert_allclose(got, 1.75, atol=0.004)
         T.reset()
         self.assertIsNone(T(0.1, uv, np.ones(33), 1.75, gone, K, [None] * 4))
+
+
+class HipTests(unittest.TestCase):
+    CFG = {"mincutoff": 0.1, "beta": 5.0, "deadband": 0.03, "accel_std": 25.0, "gate_accel_std": 2.0,
+           "gate_speed": [0.1, 0.35], "meas_std": [0.004, 0.004, 0.02]}
+
+    def go(self, F, path):
+        f = F(**self.CFG)
+        return np.array([f(p, i / 30, np.ones(33))[0] for i, p in enumerate(path)])
+
+    def skeleton(self, n):
+        P = np.zeros((n, 33, 3)); P[..., 2] = 1.8
+        P[:, [11, 12]] = (0.18, -0.35, 1.8), (-0.18, -0.35, 1.8)
+        P[:, [23, 24]] = (0.12, 0.15, 1.8), (-0.12, 0.15, 1.8)
+        return P
+
+    def test_flipping_hips_stay_put(self):
+        P = self.skeleton(120)
+        P[60:, 23:25, 1] += 0.015 * np.where(np.arange(60) % 2, 1, -1)[:, None]
+        jump = lambda F: np.abs(np.diff(self.go(F, P)[60:, 23, 1])).max()
+        self.assertLess(jump(BodyPredictor), 0.004)
+        self.assertLess(jump(BodyPredictor), 0.6 * jump(RayPredictor))
+
+    def test_a_step_aside_is_followed_as_before(self):
+        P = self.skeleton(120)
+        P[..., 0] += np.clip((np.arange(120) - 60) / 30, 0, 1)[:, None] * 0.8
+        a, b = self.go(BodyPredictor, P), self.go(RayPredictor, P)
+        self.assertLess(np.abs(a[60:, 23, 0] - P[60:, 23, 0]).max(), np.abs(b[60:, 23, 0] - P[60:, 23, 0]).max() + 0.006)
+        np.testing.assert_array_equal(a[:, :23], b[:, :23])
 
 
 class TurnedTests(unittest.TestCase):
