@@ -169,11 +169,18 @@ class BlazePose:
         self.last = out["uv"]
         return out
 
-    def _landmarks(self, rgb, center, side, rot):
+    def look(self, rgb, center, side, rot, edge=False):
+        """The landmarks with the crop placed there, or None (closeup.py)."""
+        self.weak = 0
+        out = self._landmarks(rgb, center, side, rot, edge)
+        self.last = None if out is None else out["uv"]
+        return out
+
+    def _landmarks(self, rgb, center, side, rot, edge=False):
         M = roi_affine(center, side, rot, LM_SIZE)
         crop = cv2.warpAffine(rgb, M, (LM_SIZE, LM_SIZE),
                               flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
-                              borderMode=cv2.BORDER_CONSTANT)
+                              borderMode=cv2.BORDER_REPLICATE if edge else cv2.BORDER_CONSTANT)
         res = self.lm((crop.astype(np.float32) / 255.0)[None])
         flag = float(res[1].ravel()[0])
         if flag > 1.0 or flag < 0.0:

@@ -25,6 +25,7 @@ import cv2
 from backend import Backend, warmup
 from blazepose import BlazePose, DET_SIZE, LM_SIZE, frame_mask
 from handpose import HandPose, HandTracker, HandFix, HAND_SIZE, is_fist
+from closeup import CloseUp
 from depth import MonoDepth, IN_H, IN_W
 from distance import DistanceCalibrator, DistanceEstimator, RangeCheck, load_depth_calib
 from filters import BodyPredictor, RayPredictor
@@ -136,7 +137,7 @@ class Tracker:
         self.hand_points, self.found_hands = hand_points, {}      # the hands' 21 points, {side: points}
         self.hand_fix = HandFix()
         self.fists = {}
-        self.last_seen = 0.0
+        self.last_seen, self.modelled = 0.0, 1.0
 
     def message(self, t_cap, seq):
         """A message with nobody in it; update() fills in the user."""
@@ -158,11 +159,14 @@ class Tracker:
             self.found_hands = self.hand_points(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), uv, [s for s, (w, _) in SIDES.items() if vis[w] > 0.5])
         seen, uv = uv, self.hand_fix(stamp, uv, self.found_hands)
         samples = [self.depth.sample(*uv[i], self.W, self.H) for i in TORSO if vis[i] > 0.5]
-        dist = self.distance(cue, [s for s in samples if s], stamp)
+        if "grown" in res:                           # too close for the pose model, and for the depth camera too: by its size
+            dist = float(self.distance.smooth(np.array([max(self.modelled / res["grown"], 0.2)]), stamp)[0])
+        else:
+            dist = self.modelled = self.distance(cue, [s for s in samples if s], stamp)
         if self.calib is not None:
             self.calib.add(*self.distance.raw)
 
-        P_c = self.arms(stamp, self._joints(stamp, uv, world, vis, dist), vis, world)
+        P_c = self.arms(stamp, self._joints(stamp, uv, world, vis * ("grown" not in res), dist), vis, world)
         # filtered in the camera's frame, where depth noise and pixel noise are separate
         P_f, V_f = self.f_joints(P_c, stamp, vis)
         P_m, V_m = self.to_mirror(P_f), self.to_mirror.direction(V_f)
@@ -298,11 +302,11 @@ def main():
     cc, comp = cfg["camera"], cfg.get("compute", {})
 
     backend = Backend({**comp, "verbose": args.ep_log})
-    pose = BlazePose(backend)
+    pose = CloseUp(BlazePose(backend))
     hand_model = HandPose(backend)
     t_w = time.time()                                # compile Core ML programs / TensorRT engines now
-    warmup(pose.det, (1, DET_SIZE, DET_SIZE, 3))
-    warmup(pose.lm, (1, LM_SIZE, LM_SIZE, 3))
+    warmup(pose.pose.det, (1, DET_SIZE, DET_SIZE, 3))
+    warmup(pose.pose.lm, (1, LM_SIZE, LM_SIZE, 3))
     warmup(hand_model.model, (1, HAND_SIZE, HAND_SIZE, 3))
     hands = HandWorker(hand_model)
     cam, depth, sensor = open_source(args, cfg, backend)
@@ -350,7 +354,7 @@ def main():
         t_arrive = cam.read_recv                      # when this frame reached this machine
         t_cap = stamp - cam_lat
         depth.submit(frame)
-        res = pose(frame)
+        res = pose(frame, stamp, cam.depth * np.float32(cam.depth_scale) if sensor and pose.close and cam.depth is not None else None)
         t_pose = time.time()
         pose_ms = 0.9 * pose_ms + 0.1 * (t_pose - t0) * 1000
         msg = tracker.message(t_cap, seq)
