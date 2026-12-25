@@ -459,10 +459,9 @@ namespace ReflectAR
 		const bool bResume = bCarried || Now - LastStep > 0.25;
 		bCarried = false;
 		LastStep = Now;
-		// Carry the cloth along with the body's own motion: only (1 - Follow) of each movement is
-		// left to inertia, so the garment doesn't trail behind the user but still swings locally.
-		// Its folds turn with the bone they hang on. Only shifted, a fold that stood out behind an arm
-		// was in the arm's way once that had swung round, and a sleeve crumpled into a ball about it.
+		// Carry the cloth along with the body's own motion, its folds turned with the bone they hang on.
+		// (Only shifted, a fold that stood out behind an arm was in the arm's way once that had swung
+		// round, and a sleeve crumpled into a ball about it.)
 		FAffine Turn[6];
 		for (int b = 0; b < 6; b++)
 		{
@@ -477,7 +476,12 @@ namespace ReflectAR
 		// not a movement, and the part of it left to inertia wrung the whole garment for half a second.
 		auto Angle = [](const FAffine& A) { return FMath::Acos(FMath::Clamp((A.c0.X + A.c1.Y + A.c2.Z - 1.f) * 0.5f, -1.f, 1.f)); };
 		const float TurnCap = FMath::DegreesToRadians(18.f) / FMath::Max3(Angle(Turn[0]), Angle(Turn[1]), 1e-3f);
-		const float Share = bResume ? 1.f : 1.f - (1.f - Follow) * FMath::Min(TurnCap, 1.f);
+		// What is left to inertia is a share of every change in the body's speed, as the cloth lags behind
+		// when the user sets off and swings on when they stop. The speed is evened out first: the body
+		// moves in steps, with each picture of the camera, and each step a few millimetres out. The cloth
+		// used to be held back by a part of those very steps, which shook all its folds, thirty times a second.
+		const float Even = 1.f - FMath::Exp(-Dt / SwingTime), PerS = FMath::Min(TurnCap, 1.f) / FMath::Max(Dt, 1e-3f);
+		BodyVel.SetNumZeroed(N);
 		for (int i = 0; i < N; i++)
 		{
 			const FBoneWeights& Bw = Data->Weights[i];
@@ -488,8 +492,14 @@ namespace ReflectAR
 				return o;
 			};
 			const V3 Off = X[i] - LastTarget[i], Vel = X[i] - Prev[i];
-			X[i] = LastTarget[i] + (Target[i] - LastTarget[i]) * Share + LerpU(Off, Turned(Off), Share);
-			Prev[i] = bResume ? X[i] : X[i] - LerpU(Vel, Turned(Vel), Share);
+			X[i] = Target[i] + Turned(Off);
+			if (bFresh || bResume) { Prev[i] = X[i]; BodyVel[i] = V3::ZeroVector; }
+			else
+			{
+				const V3 Dv = ((Target[i] - LastTarget[i]) * PerS - BodyVel[i]) * Even;
+				BodyVel[i] += Dv;
+				Prev[i] = X[i] - Turned(Vel) + Dv * (Swing * LastH);
+			}
 			LastTarget[i] = Target[i];
 		}
 

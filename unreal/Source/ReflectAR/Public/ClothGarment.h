@@ -36,7 +36,7 @@ namespace ReflectAR
 
 		const FGarmentSpec& Spec;
 		int Substeps = 8;                 // small steps keep the fabric from stretching
-		float Follow = 0.85f;              // share of body motion the cloth inherits directly
+		float Swing = 0.5f, SwingTime = 0.2f;   // share of the body's changes of speed the cloth feels as inertia, and the time (s) they are evened out over
 		float Alpha = 1.f;
 
 		float LastBuildMs = 0, LastStepMs = 0;
@@ -99,6 +99,7 @@ namespace ReflectAR
 
 		// simulation state
 		TArray<V3> X, Prev, Target, LastTarget;
+		TArray<V3> BodyVel;                                       // per vertex: how fast the body carries it, evened out (m/s)
 		TArray<V3> Carry;                                         // after a refit: old targets less the new ones, in the body's axes
 		static constexpr float UpperArmR = 0.043f, ForearmR = 0.036f;   // the arm in a sleeve, of the body's unit
 		static constexpr float RefitTime = 0.8f;                  // s over which a refit is eased in
