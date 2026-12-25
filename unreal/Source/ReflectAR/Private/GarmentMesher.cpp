@@ -7,8 +7,9 @@ namespace ReflectAR
 	FRestSkeleton FRestSkeleton::From(const FBodyRig& B)
 	{
 		FRestSkeleton r;
-		// (a centimetre to spare: cut to the very length, the front was pulled smooth like a sheet)
-		r.L = B.CutLen + 0.01f * B.Unit(); r.sw = B.ShoulderW; r.hipW = B.HipW; r.u = B.Unit();
+		// (half a centimetre to spare: cut to the very length, the front was pulled smooth like a sheet; a whole
+		// one lay in creases across the belly while the user stood still)
+		r.L = B.CutLen + 0.005f * B.Unit(); r.sw = B.ShoulderW; r.hipW = B.HipW; r.u = B.Unit();
 		r.upperL = B.UpperL; r.upperR = B.UpperR; r.foreL = B.ForeL; r.foreR = B.ForeR;
 		for (int i = 0; i < 6; i++) { r.Profile[i] = B.Profile[i]; r.DepthProfile[i] = B.DepthProfile[i]; }
 		r.Mould = B.Mould;
