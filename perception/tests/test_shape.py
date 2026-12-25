@@ -11,7 +11,7 @@ class Shape(unittest.TestCase):
     """bodyshape on rendered depth images of synthetic people."""
 
     @staticmethod
-    def stand(shape, build, t, seconds, frames=4, crossed=False):
+    def stand(shape, build, t, seconds, frames=4, crossed=False, lean=0.0):
         body, out = synthbody.Body(build), None
         nearer = {}
         if crossed:                                       # forearms across the chest, 0.2 m in front of the joints
@@ -29,7 +29,7 @@ class Shape(unittest.TestCase):
             img, px = depths[i % frames]
             uv, P, vis = np.zeros((33, 2)), np.zeros((33, 3)), np.ones(33)
             for j, (x, y) in body.JOINTS.items():
-                uv[j], P[j] = px(x, y), (x, -(y - 0.28), 1.8 - nearer.get(j, 0.0))
+                uv[j], P[j] = px(x, y), (x, -(y - 0.28), 1.8 - nearer.get(j, 0.0) - (lean if j < 23 else 0.0))
 
             def line(us, vs):
                 x, y = np.round(us).astype(int), np.round(vs).astype(int)
@@ -68,6 +68,21 @@ class Shape(unittest.TestCase):
         _, got, want = self.stand(s, "average", t, 8)
         self.assertLess(np.abs(got - want)[got > 0].max(), 0.02)
         self.assertLess(np.abs(s.a - synthbody.Body("average").message()["a"]).max(), 0.015)
+
+    def test_shoulder_tops_of_hanging_arms_stand(self):
+        s = BodyShape()
+        s._hangs = lambda *a: False                       # arms up
+        t, _, _ = self.stand(s, "average", 0.0, 2)
+        self.assertGreater(s.shn.min(), 12)               # better than none
+        self.assertFalse(s.sh_good)
+        del s._hangs
+        t, _, _ = self.stand(s, "average", t, 3)
+        self.assertTrue(s.sh_good)
+        self.assertGreater(min(s.message()["sh"]), 0)
+        tops = s.sh.copy()
+        s._hangs = lambda *a: False
+        self.stand(s, "average", t, 3)
+        np.testing.assert_array_equal(s.sh, tops)
 
 
 if __name__ == "__main__":

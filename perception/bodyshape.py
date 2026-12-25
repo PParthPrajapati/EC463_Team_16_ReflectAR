@@ -69,6 +69,7 @@ class BodyShape:
         self.ga, self.gan = np.zeros(R), np.zeros(R, int)             # half-span of each row's columns
         self.gz, self.gn = np.zeros((R, C)), np.zeros((R, C), int)    # forward offsets (m)
         self.sh, self.shn = np.zeros(len(SH_X)), np.zeros(len(SH_X), int)
+        self.sh_good = False                     # whether they were taken with the arms hanging
         self.last_t = None
         self.a_odd, self.ga_odd, self.gz_odd = np.zeros(n), np.zeros(R), np.zeros((R, C))   # s, see _stuck
         self.odd_s = 0.0                                  # how long most levels have disagreed with the build so far
@@ -223,6 +224,12 @@ class BodyShape:
                 out[j] = float(np.clip(_mean(hs), 0.0, 0.14))
         return out
 
+    @staticmethod
+    def _hangs(P_c, up, s, e, w):
+        """Whether an arm hangs at the side: the upper arm within 45 degrees of straight down, the forearm down too."""
+        a, b = P_c[s] - P_c[e], P_c[e] - P_c[w]
+        return a @ up > 0.7 * np.linalg.norm(a) and b @ up > 0.3 * np.linalg.norm(b)
+
     def _update_mould(self, sample_line, hip_px, axis, across, s, f, rate, uv, P_c, fx, fy, zrows, covered, dt):
         # the body's own frame, in the camera's: every depth sample becomes a point in it, so that a
         # belly standing well forward of the joints is entered at the height it really is at, not
@@ -292,6 +299,14 @@ class BodyShape:
                     continue                              # a hand, a bag, a phone held in front
                 self.gz[k, j] += self._rate(rate, self.gn[k, j]) * (v - self.gz[k, j])
                 self.gn[k, j] += 1
+        # A shoulder goes up with its arm: measured with the arms crossed or raised, the garment was cut
+        # again with its shoulders square and high, and stayed so. Leaning in, the back shows over them.
+        # Such a measurement only serves until there is a better one.
+        good = abs(up[2]) < 0.25 and self._hangs(P_c, up, L_SHOULDER, L_ELBOW, L_WRIST) and self._hangs(P_c, up, R_SHOULDER, R_ELBOW, R_WRIST)
+        if self.sh_good and not good:
+            return
+        if good and not self.sh_good:
+            self.sh_good, self.shn = True, np.minimum(self.shn, self.c["min_samples"])    # soon outvoted
         tops = self._shoulder_tops(sample_line, hip_px, axis, across, 0.5 * float(np.hypot(*(uv[L_SHOULDER] - uv[R_SHOULDER]))), torso_m, float(sh[2]))
         for j, v in enumerate(tops):
             if np.isfinite(v):
