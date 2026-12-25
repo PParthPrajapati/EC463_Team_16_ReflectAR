@@ -9,6 +9,10 @@ import numpy as np
 import cv2
 
 DET_SIZE = 224
+# The model's own "somebody is there" score: to take up a person, and to keep one. An arm held out at
+# the camera drops it to 0.24 with the landmarks still right; an empty room scores below 0.07.
+FOUND, KEPT = 0.5, 0.15
+KEEP_FRAMES = 30                   # no longer than this on the lower one
 LM_SIZE = 256
 
 
@@ -82,6 +86,7 @@ class BlazePose:
         self.lm = backend.load("pose_landmark_full", "pose")
         self.anchors = _gen_anchors()
         self.roi = None            # (center, side, rot) carried between frames
+        self.weak = KEEP_FRAMES    # frames since the score was last above FOUND
 
     # ---------------------------------------------------------------- detector
     def _detect(self, rgb):
@@ -109,11 +114,13 @@ class BlazePose:
             if self.roi is None:
                 self.roi = self._detect(rgb)
                 if self.roi is None:
+                    self.weak = KEEP_FRAMES
                     return None
             out = self._landmarks(rgb, *self.roi)
             if out is not None:
                 return out
             self.roi = None        # lost track: re-detect once this frame
+        self.weak = KEEP_FRAMES
         return None
 
     def _landmarks(self, rgb, center, side, rot):
@@ -125,8 +132,9 @@ class BlazePose:
         flag = float(res[1].ravel()[0])
         if flag > 1.0 or flag < 0.0:
             flag = float(sigmoid(flag))
-        if flag < 0.5:
+        if flag < (KEPT if self.weak < KEEP_FRAMES else FOUND):
             return None
+        self.weak = 0 if flag >= FOUND else self.weak + 1
         raw = res[0].reshape(39, 5)
         uv = raw[:, :2] @ M[:, :2].T + M[:, 2]
         vis = sigmoid(raw[:, 3])
