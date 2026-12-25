@@ -72,6 +72,17 @@ class PartsTests(unittest.TestCase):
         self.assertEqual(got[158, 247], ARM)
         self.assertEqual(got[107, 345], ARM)                 # the arm it is laid on, past the fingers
 
+    def test_skin_along_a_sleeves_hem_is_the_arms_and_not_a_fingers(self):
+        img, person, uv, vis = figure()
+        cv2.rectangle(img, (281, 90), (374, 108), SHIRT_BGR, -1)     # a sleeve with 5 px of the arm showing under it
+        hand = np.zeros((21, 2))                                     # the other hand, found, big and far from there
+        for f in range(5):
+            for k in range(4):
+                hand[1 + 4 * f + k] = (182 + 4 * f, 214 + 8 * k)
+        hand[0] = (190, 180)
+        got = Parts()(0.0, img, person, uv, vis, {"right": hand, "left": hand + (210, -90)})
+        self.assertEqual(got[111, 330], ARM)
+
     def test_a_sleeve_cut_off_by_a_hand_is_still_the_shirt(self):
         img, person, uv, vis = figure()
         for im, c in ((img, SHIRT_BGR), (person, 255)):
