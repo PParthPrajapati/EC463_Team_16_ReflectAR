@@ -398,7 +398,7 @@ What made the difference:
 - **CPU thread budgets:** 2 threads each for pose and depth when they run on the CPU (`pose_threads`, `depth_threads`); big pools spin and burn power for ~1 ms of latency.
 - **Idle mode:** with nobody in view for 3 s, person detection drops to 6 fps (`idle_pose_fps`).
 - **Camera image:** sent raw over localhost instead of as JPEG.
-- **Garment meshes:** built on a worker thread and pre-built for all 5 garments once someone is tracked. A rebuild needs a sustained change in the user's measurements (3 s cooldown while the profile settles, then 10 s), because each rebuild changes the cut. A garment made from its authored mesh is eased into the new cut from where it hangs; a generated one starts afresh.
+- **Garment meshes:** built on a worker thread and pre-built for all 5 garments once someone is tracked. The user's own shoulders and torso, first measured about half a second in, are fitted at once; after that a rebuild needs a sustained change in the user's measurements (3 s cooldown while the profile settles, then 10 s), because each rebuild changes the cut. A garment made from its authored mesh is eased into the new cut from where it hangs; a generated one starts afresh.
 - **Cloth:** mesh detail scales with body size and is capped at 4,000 vertices. The cloth inherits 90 % of the body's motion each frame, so it doesn't trail behind the user.
 - **Frame rate:** capped at 60 fps while tracking and 30 fps when idle, with vsync off (a 120 Hz panel would otherwise render 120 fps).
 - **Diagnostics:** the renderer logs `[ReflectAR stats]` every 3 s (Output Log) with fps, worst frame, cloth cost and rebuild count.

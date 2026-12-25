@@ -73,6 +73,9 @@ namespace ReflectAR
 			else if (DriftSince < 0) DriftSince = Now;
 			const double Cooldown = Now - FirstApplied < 15 ? 3 : 10;     // the measured profile settles first
 			bRebuild = bDrift && Now - DriftSince > 1.5 && Now - LastApplied > Cooldown;
+			// The first cut is on average shoulders, and its collar stood open round the neck like a bowl:
+			// the user's own are measured half a second later, and that is no drift to be waited out.
+			if (Body.Mould.bShoulders && !Built.Mould.bShoulders) bRebuild = true;
 		}
 		if (!bRebuild) return;
 		const FRestSkeleton Skel = FRestSkeleton::From(Body);
