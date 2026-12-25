@@ -16,6 +16,9 @@ KEEP_FRAMES = 30                   # no longer than this on the lower one
 LM_SIZE = 256
 
 
+TRUNK, JUMP = (11, 12, 23, 24), 0.035              # shoulders and hips; how far they may go from one picture to the next, of the crop's size
+
+
 def sigmoid(x):
     return 1.0 / (1.0 + np.exp(-np.clip(x, -50, 50)))
 
@@ -80,6 +83,17 @@ def roi_from_points(p_center, p_top, scale=1.25):
     return np.asarray(p_center, np.float32), side, rot
 
 
+def follow(roi, to, slack=0.05):
+    """The crop, moved only as far as keeps it within `slack` of its size of where it should be. The points
+    it is placed by jitter, and the model's answer shifts with the crop: placed anew every picture, each
+    shook the other, by up to 70 px in a joint."""
+    (c0, s0, r0), (c, s, r) = roi, to
+    turn = (r - r0 + math.pi) % (2 * math.pi) - math.pi
+    off = math.sqrt(float(np.sum((c - c0) ** 2)) / s0 ** 2 + math.log(s / s0) ** 2 + (0.5 * turn) ** 2)
+    k = max(0.0, 1.0 - slack / off) if off > 0 else 0.0
+    return c0 + k * (c - c0), s0 * (s / s0) ** k, r0 + k * turn
+
+
 class BlazePose:
     def __init__(self, backend):
         self.det = backend.load("pose_detection", "pose")
@@ -87,6 +101,7 @@ class BlazePose:
         self.anchors = _gen_anchors()
         self.roi = None            # (center, side, rot) carried between frames
         self.weak = KEEP_FRAMES    # frames since the score was last above FOUND
+        self.last = None           # the torso's corners in the picture before
 
     # ---------------------------------------------------------------- detector
     def _detect(self, rgb):
@@ -116,12 +131,34 @@ class BlazePose:
                 if self.roi is None:
                     self.weak = KEEP_FRAMES
                     return None
-            out = self._landmarks(rgb, *self.roi)
+            roi = self.roi
+            out = self._landmarks(rgb, *roi)
             if out is not None:
-                return out
+                return self._sure(rgb, roi, out)
             self.roi = None        # lost track: re-detect once this frame
+            self.last = None
         self.weak = KEEP_FRAMES
         return None
+
+    def _sure(self, rgb, roi, out):
+        """Now and then the model folds the whole body up for a single picture. Where the torso jumps further
+        than people move, the picture is looked at twice more, a little to either side: the answer the
+        others come nearest to is the one."""
+        at = lambda o: o["uv"][list(TRUNK)]
+        last, self.last = self.last, at(out)
+        if last is None or np.linalg.norm(self.last - last, axis=1).max() < JUMP * roi[1]:
+            return out
+        looks, keep = [(out, self.roi)], self.weak
+        for x in (-0.04, 0.04):
+            o = self._landmarks(rgb, roi[0] + np.float32([x * roi[1], 0]), *roi[1:])
+            if o is not None:
+                looks.append((o, self.roi))
+        self.weak = keep
+        P = np.array([at(o) for o, _ in looks])
+        apart = np.linalg.norm(P[:, None] - P[None], axis=3).max(axis=2).sum(axis=1)
+        out, self.roi = looks[int(np.argmin(apart)) if len(looks) == 3 else 0]
+        self.last = at(out)
+        return out
 
     def _landmarks(self, rgb, center, side, rot):
         M = roi_affine(center, side, rot, LM_SIZE)
@@ -149,7 +186,7 @@ class BlazePose:
         seg = sigmoid(res[2][0, :, :, 0])
 
         # next-frame ROI from auxiliary keypoints 33 (hip centre) / 34 (above head)
-        self.roi = roi_from_points(uv[33], uv[34])
+        self.roi = follow((np.asarray(center, np.float32), side, rot), roi_from_points(uv[33], uv[34]))
         return {
             "uv": uv[:33], "vis": np.minimum(vis, pres)[:33],
             "world": world[:33], "seg": seg, "seg_affine": M,
