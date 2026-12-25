@@ -162,7 +162,7 @@ class Tracker:
         if self.calib is not None:
             self.calib.add(*self.distance.raw)
 
-        P_c = self.arms(stamp, self._joints(stamp, uv, world, vis, dist), vis)
+        P_c = self.arms(stamp, self._joints(stamp, uv, world, vis, dist), vis, world)
         # filtered in the camera's frame, where depth noise and pixel noise are separate
         P_f, V_f = self.f_joints(P_c, stamp, vis)
         P_m, V_m = self.to_mirror(P_f), self.to_mirror.direction(V_f)

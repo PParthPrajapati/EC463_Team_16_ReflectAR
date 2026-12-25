@@ -18,7 +18,7 @@ class ArmLengths:
         self.c = {"slack": 0.06,                 # a bone may measure this share off its length: noise, not an error
                   "min_samples": 15, "time_constant_s": 3.0,
                   "elbow_m": (0.015, 0.12), "wrist_m": (0.012, 0.04),      # how sure a joint is across and along its line of sight
-                  "bone_m": 0.006, **(cfg or {})}
+                  "bone_m": 0.006, "side_m": 0.1, **(cfg or {})}
         self.reset()
 
     def reset(self):
@@ -43,8 +43,9 @@ class ArmLengths:
             else:                                # towards the median: a step each way, however far off
                 self.len = self.len + np.clip(n - self.len, -0.02, 0.02) * (1.0 - np.exp(-dt / self.c["time_constant_s"]))
 
-    def __call__(self, t, P, vis):
-        """P: joints in the camera's frame (camera at the origin); returns them with the arms put right."""
+    def __call__(self, t, P, vis, world=None):
+        """P: joints in the camera's frame (camera at the origin); world: the pose model's own.
+        Returns them with the arms put right."""
         self._learn(t, P, vis)
         lens, slack = self.len, self.c["slack"]
         if lens is None:                         # a guess, held loosely
@@ -62,35 +63,53 @@ class ArmLengths:
             n = np.linalg.norm([P[e] - P[s], P[w] - P[e]], axis=1)
             if np.all((n >= lo) & (n <= hi)):
                 continue
-            E, W = self._solve(P[s], P[e], P[w], lo, hi)
+            # An arm seen end on is as long with its elbow nearer as with it farther, and noise chose
+            # between the two, 40 cm apart. The pose model does not know how far, but it knows which.
+            E, W, cost = self._solve(P[s], P[e], P[w], lo, hi)
+            if world is not None:
+                rel, sure = float(world[e, 2] - world[s, 2]), self.c["side_m"]
+                cost += ((E[2] - P[s][2] - rel) / sure) ** 2
+                there = P[e] * (P[s][2] + np.sign(rel) * lens[0] * 0.7) / P[e][2]
+                E1, W1, cost1 = self._solve(P[s], P[e], P[w], lo, hi, np.concatenate([there, P[w]]))
+                if cost1 + ((E1[2] - P[s][2] - rel) / sure) ** 2 < cost:
+                    E, W = E1, W1
             if out is P:
                 out = P.copy()
             out[e], out[w] = E, W
             out[list(hand)] += W - P[w]
         return out
 
-    def _solve(self, S, E0, W0, lo, hi):
-        """Least squares: the bones within their lengths, the joints as near as can be to where they were seen."""
+    def _solve(self, S, E0, W0, lo, hi, start=None):
+        """Least squares: the bones within their lengths, the joints as near as can be to where they were seen.
+        From start (as seen, if None) to the nearest answer; returns the elbow, the wrist and the misfit."""
         prior = np.zeros((6, 6))
         for k, (q, (across, along)) in enumerate(((E0, self.c["elbow_m"]), (W0, self.c["wrist_m"]))):
             d = q / np.linalg.norm(q)
             prior[3 * k:3 * k + 3, 3 * k:3 * k + 3] = (np.eye(3) - np.outer(d, d)) / across ** 2 + np.outer(d, d) / along ** 2
         x0 = np.concatenate([E0, W0])
-        x = x0.copy()
+        x = x0.copy() if start is None else start.copy()
         k = 1.0 / self.c["bone_m"] ** 2
-        for _ in range(12):
+        at = [None, None]                        # the limit a bone has met: it is held to it, or the steps go to and fro over it
+        best, least = x, np.inf
+        for _ in range(16):
             A, b = prior.copy(), prior @ (x0 - x)
+            cost = float((x - x0) @ prior @ (x - x0))
             for i, (v, J) in enumerate(((x[:3] - S, (1.0, 0.0)), (x[3:] - x[:3], (-1.0, 1.0)))):
                 n = max(float(np.linalg.norm(v)), 1e-3)
-                r = n - min(max(n, lo[i]), hi[i])
-                if r == 0.0:
+                out = n - min(max(n, lo[i]), hi[i])
+                cost += k * out * out
+                if out != 0.0:
+                    at[i] = lo[i] if out < 0 else hi[i]
+                elif at[i] is None:
                     continue
                 g = np.concatenate([J[0] * v / n, J[1] * v / n])
                 A += k * np.outer(g, g)
-                b -= k * r * g
+                b -= k * (n - at[i]) * g
+            if cost < least:
+                best, least = x.copy(), cost
             step = np.linalg.solve(A, b)
             m = float(np.abs(step).max())
-            x += step * min(1.0, 0.08 / max(m, 1e-9))
             if m < 1e-4:
                 break
-        return x[:3], x[3:]
+            x = x + step * min(1.0, 0.08 / m)
+        return best[:3], best[3:], least

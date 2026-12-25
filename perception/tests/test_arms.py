@@ -36,6 +36,25 @@ class Arms(unittest.TestCase):
         out = self.a(1.0, self.side, VIS)
         np.testing.assert_array_equal(out, self.side)
 
+    def test_the_elbow_stays_on_the_side_the_pose_model_gives(self):
+        # leaning in, a hand on the thigh: the arm seen end on, as long with its elbow nearer as with it farther
+        a, rng = ArmLengths(), np.random.default_rng(0)
+        a.len = np.array([0.29, 0.27])
+        world = np.zeros((33, 3))
+        for side in (0.17, -0.17):
+            world[13, 2] = side
+            z = []
+            for i in range(60):
+                P = body((0.41, 0.25, 1.03), (0.40, 0.45, 1.15))
+                P[11] = 0.42, 0.11, 1.06
+                P[[13, 15]] *= 1 + rng.normal(0, 0.01, (2, 1))
+                out = a(i / 30, P, np.zeros(33), world)
+                z.append(out[13, 2] - out[11, 2])
+                up, fore = lengths(out)
+                self.assertTrue(0.26 < up < 0.32 and 0.24 < fore < 0.30, (up, fore))
+            self.assertGreater(min(np.array(z) * np.sign(side)), 0.1)
+            self.assertLess(np.std(z), 0.04)
+
     def test_elbow_hidden_behind_the_hand(self):
         # the arm held at the camera: the elbow's depth is the hand's
         true = body((0.22, -0.28, 1.61), (0.23, -0.25, 1.36))
