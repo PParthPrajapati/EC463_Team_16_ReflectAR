@@ -562,7 +562,9 @@ void AReflectARMirror::Tick(float Dt)
 	{
 		// Mirror: the real reflection has no delay, so aim for the moment this frame is on screen.
 		// CameraFeed: match the (equally delayed) image under the overlay instead.
-		const bool bMatchFeed = Mode == EMirrorViewMode::CameraFeed && NowT - Tracking->FeedCaptureTime < 0.5;
+		// (its age against the last message's, not the clock's: when the camera stalls the picture stands
+		// still, and the garment stepped ahead of it to where the body would have been by now)
+		const bool bMatchFeed = Mode == EMirrorViewMode::CameraFeed && Tracking->LastFrameTime - Tracking->FeedCaptureTime < 0.5;
 		const double Target = bMatchFeed ? Tracking->FeedCaptureTime : NowT + Tracking->DisplayLatency() + LeadMs * 0.001;
 		Tracking->Predict(Target, bPredict, bPredict && !bMatchFeed);
 		if (!bHadBody) Shape.Reset(Rig);                  // a new person: measure them from scratch
