@@ -83,6 +83,23 @@ class PartsTests(unittest.TestCase):
         got = Parts()(0.0, img, person, uv, vis, {"right": hand, "left": hand + (210, -90)})
         self.assertEqual(got[111, 330], ARM)
 
+    def side_on(self, wrist_y, hands=None):
+        """Side on, an arm hanging down over the torso as far as y = 200, the pose model's wrist at wrist_y."""
+        img, person, uv, vis = figure()
+        p = Parts()
+        p(0.0, img, person, uv, vis)
+        uv[[11, 23]], uv[[12, 24]] = ((245, 100), (242, 220)), ((235, 100), (238, 220))
+        uv[[13, 15, 19, 17, 21]] = (380, 105)
+        uv[[14, 16, 20, 18, 22]] = (240, 145), (240, wrist_y), (240, wrist_y + 12), (238, wrist_y + 12), (243, wrist_y + 8)
+        cv2.line(img, (240, 110), (240, 192), SKIN_BGR, 16)
+        return p(0.03, img, person, uv, vis, hands)
+
+    def test_a_scrap_of_a_hand_past_the_wrist_is_the_arms(self):
+        self.assertEqual(self.side_on(195)[193, 240], ARM)       # the wrist is at the knuckles
+        self.assertEqual(self.side_on(168)[185, 240], SKIN)      # a whole hand past it
+        once = np.stack([np.linspace(234, 246, 21), np.linspace(180, 196, 21)], axis=1)
+        self.assertEqual(self.side_on(195, {"right": once})[193, 240], ARM)      # and seen in one picture only
+
     def test_a_sleeve_cut_off_by_a_hand_is_still_the_shirt(self):
         img, person, uv, vis = figure()
         for im, c in ((img, SHIRT_BGR), (person, 255)):

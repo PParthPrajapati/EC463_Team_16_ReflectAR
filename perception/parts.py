@@ -13,6 +13,7 @@ FACE = (2, 5, 10, 9)                                 # eyes and mouth corners
 ARMS = ((13, 15, 19), (14, 16, 20))                  # elbow, wrist, index
 FINGERS = ((1, 2, 3, 4), (5, 6, 7, 8), (9, 10, 11, 12), (13, 14, 15, 16), (17, 18, 19, 20))      # of the hand model's 21 points
 PALM = (0, 1, 5, 9, 13, 17)
+SCRAP = 0.02                                         # of the torso's length squared: less of a hand than this is a scrap (a whole one has 0.03 to 0.045)
 
 
 def chroma(bgr):
@@ -29,6 +30,8 @@ class Parts:
     def reset(self):
         self.skin = self.worn = None                 # (log R/G, log B/G, brightness)
         self.t = None
+        self.had = None                              # the hands that were found in the last picture
+        self.hid = {}                                # {side: when it was last hidden in a sleeve}
 
     def _learn(self, was, m, look, rate, jump):
         n = np.count_nonzero(m)
@@ -169,23 +172,45 @@ class Parts:
         tall = float(np.linalg.norm(up))
         for shoulder, (e, wr, _) in zip((L_SH, R_SH), ARMS):
             cv2.polylines(arm, [np.int32([u[shoulder], u[e], u[wr]])], False, 1, max(int(0.48 * tall), 1))
+        # (found for a picture or two, a hand turned away came out through the sleeve for just those)
+        hands = hands or {}
+        had, self.had = self.had, set(hands)
+        hands = {a: p for a, p in hands.items() if (had is None or a in had) and t - self.hid.get(a, -1.0) > 0.3}
         thin = 1
+        scrap, sure_hand = np.zeros((h, w), np.uint8), np.zeros((h, w), np.uint8)
         for (e, wr, k), pinky, thumb, side in zip(ARMS, (17, 18), (21, 22), ("left", "right")):
-            p = (hands or {}).get(side)
+            p = hands.get(side)
+            one = np.zeros((h, w), np.uint8)
             if p is not None:                        # finger by finger, and the wrist it comes out of the cuff by
                 p = np.asarray(p, np.float32) * s
                 long = float(max(np.linalg.norm(p[9] - p[0]), 0.8 * np.linalg.norm(p[5] - p[17]), 2.0))
                 wide = max(int(0.32 * long), 2)
-                cv2.fillConvexPoly(hand, cv2.convexHull(np.int32(p[list(PALM)])), 1)
+                cv2.fillConvexPoly(one, cv2.convexHull(np.int32(p[list(PALM)])), 1)
                 for f in (*FINGERS, (*PALM, 0)):
-                    cv2.polylines(hand, [np.int32(p[list(f)])], False, 1, wide)
+                    cv2.polylines(one, [np.int32(p[list(f)])], False, 1, wide)
                 back = u[e] - p[0]
-                cv2.line(hand, tuple(np.int32(p[0]).tolist()), tuple(np.int32(p[0] + back * min(0.35 * long / max(float(np.linalg.norm(back)), 1.0), 1.0)).tolist()), 1, max(int(0.6 * long), 2))
+                cv2.line(one, tuple(np.int32(p[0]).tolist()), tuple(np.int32(p[0] + back * min(0.35 * long / max(float(np.linalg.norm(back)), 1.0), 1.0)).tolist()), 1, max(int(0.6 * long), 2))
                 thin = max(thin, int(0.16 * long))
+                hand |= one
+                sure_hand |= one
                 continue
             wide = max(0.3 * tall, 1.4 * float(np.linalg.norm(u[k] - u[wr])))
             tips = [2.1 * u[k] - 1.1 * u[wr], u[wr], 1.9 * u[pinky] - 0.9 * u[wr], u[wr], 1.5 * u[thumb] - 0.5 * u[wr]]
-            cv2.polylines(hand, [np.int32(tips)], False, 1, max(int(wide), 1))
+            cv2.polylines(one, [np.int32(tips)], False, 1, max(int(wide), 1))
+            # Side on, with the hand on the hip, the pose model's wrist is at the knuckles. A long sleeve then
+            # reaches past the hand, and the little of it beyond that wrist stood in a hole in the sleeve.
+            along = u[wr] - u[e]
+            y, x = np.nonzero((one > 0) & (out == SKIN))
+            off = [np.minimum(*(np.hypot(x - u[j, 0], y - u[j, 1]) for j in a[1:])) for a in ARMS]
+            own = off[0] <= off[1] if e == ARMS[0][0] else off[1] <= off[0]      # (not the other hand, where they overlap)
+            y, x = y[own], x[own]
+            side_on = abs(u[L_SH, 0] - u[R_SH, 0]) < 0.45 * tall and along[1] > 0.7 * float(np.linalg.norm(along))
+            if side_on and np.count_nonzero((x - u[wr, 0]) * along[0] + (y - u[wr, 1]) * along[1] > 0) < (1.5 if t - self.hid.get(side, -1.0) < 0.3 else 1.0) * SCRAP * tall * tall:
+                scrap[y, x] = 1
+                if len(x):
+                    self.hid[side] = t
+            else:
+                hand |= one
         # (a small piece on its own is a finger spread wider than that)
         rest = ((out == SKIN) & (hand == 0)).astype(np.uint8)
         _, lab = cv2.connectedComponents(cv2.erode(rest, np.ones((3, 3), np.uint8)), connectivity=4)
@@ -201,4 +226,5 @@ class Parts:
         big = st[:, cv2.CC_STAT_AREA] > 0.004 * tall * tall + 0.0015 * w * h
         big[0] = False
         out[big[lab]] = ARM
+        out[(scrap > 0) & (sure_hand == 0) & (out == SKIN)] = ARM
         return np.where(person > 127, out, person // 2)
