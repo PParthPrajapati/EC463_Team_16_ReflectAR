@@ -87,6 +87,15 @@ class PartsTests(unittest.TestCase):
         self.assertGreater((got[:, 330:] == EDGE).sum(), 50)
         self.assertEqual((got[:, 330:] == WORN).sum(), 0)
 
+    def test_the_wall_along_a_shoulder_is_not_skin(self):
+        # the mask is a few pixels too wide there as well, and a pale wall in warm light is not far from skin's colour
+        img, person, uv, vis = figure()
+        cv2.rectangle(img, (256, 89), (290, 94), (155, 190, 252), -1)
+        cv2.rectangle(person, (256, 89), (290, 94), 255, -1)
+        got = Parts()(0.0, img, person, uv, vis)
+        self.assertEqual(np.isin(got[89:95, 262:286], (SKIN, ARM)).sum(), 0)
+        self.assertEqual(got[105, 330], ARM)
+
     def test_an_arm_across_the_torso_in_profile_keeps_the_shirt_apart(self):
         img, person, uv, vis = figure()
         p = Parts()

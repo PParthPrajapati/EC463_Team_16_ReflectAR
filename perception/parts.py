@@ -100,6 +100,11 @@ class Parts:
         skin |= (st[:, cv2.CC_STAT_AREA] < 0.0005 * w * h)[lab]
         out[(out == SKIN) & ~skin] = EDGE
         out[skin] = SKIN
+        # nor is a pale wall that shows through the mask's soft edge along a shoulder: between the shirt and
+        # the room, brighter than the skin and not quite its colour (as the face's, it was drawn on the garment)
+        k = np.ones((2 * r + 1,) * 2, np.uint8)
+        rim = (cv2.dilate((person <= 127).astype(np.uint8), k) & cv2.dilate(((out == WORN) & sure).astype(np.uint8), k)) > 0
+        out[(out == SKIN) & rim & (d < 0.9) & (lum > 1.4 * self.skin[2])] = EDGE
         # specks of skin colour, on a belt or along a hem, are no hand
         n, lab, st, _ = cv2.connectedComponentsWithStats((out == SKIN).astype(np.uint8), connectivity=4)
         out[(out == SKIN) & (st[:, cv2.CC_STAT_AREA] < 0.0008 * w * h)[lab]] = OTHER
