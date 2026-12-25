@@ -472,7 +472,12 @@ namespace ReflectAR
 			Turn[b].c2 = A.c0 * O.c0.Z + A.c1 * O.c1.Z + A.c2 * O.c2.Z;
 			LastM[b] = A;
 		}
-		const float Share = bResume ? 1.f : Follow;
+		// Nobody turns by more than some 18 degrees from one picture to the next (500 a second). Seen from
+		// behind, a turn is sometimes only noticed late and then all at once, by 60: that is a correction,
+		// not a movement, and the part of it left to inertia wrung the whole garment for half a second.
+		auto Angle = [](const FAffine& A) { return FMath::Acos(FMath::Clamp((A.c0.X + A.c1.Y + A.c2.Z - 1.f) * 0.5f, -1.f, 1.f)); };
+		const float TurnCap = FMath::DegreesToRadians(18.f) / FMath::Max3(Angle(Turn[0]), Angle(Turn[1]), 1e-3f);
+		const float Share = bResume ? 1.f : 1.f - (1.f - Follow) * FMath::Min(TurnCap, 1.f);
 		for (int i = 0; i < N; i++)
 		{
 			const FBoneWeights& Bw = Data->Weights[i];
