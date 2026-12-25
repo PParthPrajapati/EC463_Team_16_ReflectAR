@@ -22,7 +22,7 @@ namespace ReflectAR
 			for (bool& b : bArmSquare) b = true;
 		}
 		MeasuredFor = bSnap ? 0.f : MeasuredFor + Dt;
-		Derive(bSnap);
+		Derive(Dt, bSnap);
 		ClearArmsOfTorso();
 		KeepArmLengths();
 		Valid = true;
@@ -210,8 +210,10 @@ namespace ReflectAR
 		for (int i = 0; i < LM::Count; i++) J[i] = CamPos + Dir[i] * Rho[i];
 	}
 
-	void FBodyRig::Derive(bool bResetMeasures)
+	void FBodyRig::Derive(float Dt, bool bResetMeasures)
 	{
+		// a share taken over each 60th of a second, over Dt
+		auto Rate = [Dt](float a) { return 1.f - FMath::Pow(1.f - a, FMath::Clamp(Dt, 0.f, 0.1f) * 60.f); };
 		HipC = (J[LM::LHip] + J[LM::RHip]) * 0.5f;
 		ShC = (J[LM::LShoulder] + J[LM::RShoulder]) * 0.5f;
 		Up = Normalized(ShC - HipC);
@@ -233,14 +235,14 @@ namespace ReflectAR
 		// A torso doesn't get shorter by turning round, but the tracked one does, by up to 6 cm, and the
 		// garment between chest and hips was pushed together into folds across it. The hips hang at the
 		// length last seen instead, which a shorter reading only wears down over some seconds.
-		TorsoLen = Lerp(TorsoLen, TorsoNow, bResetMeasures ? 1.f : TorsoNow > TorsoLen ? 0.03f : 0.002f);
+		TorsoLen = Lerp(TorsoLen, TorsoNow, bResetMeasures ? 1.f : Rate(TorsoNow > TorsoLen ? 0.03f : 0.002f));
 		HipC -= Up * FMath::Clamp(TorsoLen - TorsoNow, 0.f, 0.07f);
-		auto Measure = [bResetMeasures](float& Len, float Now, float Lo, float Hi, float Prior, bool bSquare)
+		auto Measure = [bResetMeasures, &Rate](float& Len, float Now, float Lo, float Hi, float Prior, bool bSquare)
 		{
 			Now = FMath::Clamp(Now, Lo, Hi);
 			if (bResetMeasures) Len = FMath::Max(Now, FMath::Min(Prior, Hi));   // first sight may be foreshortened
-			else if (Now > Len) Len = Lerp(Len, Now, 0.05f);
-			else if (bSquare) Len = Lerp(Len, Now, 0.004f);
+			else if (Now > Len) Len = Lerp(Len, Now, Rate(0.05f));
+			else if (bSquare) Len = Lerp(Len, Now, Rate(0.004f));
 		};
 		// Folded arms draw the shoulder joints in by several centimetres, raised ones push them apart.
 		// Neither is the width to cut a garment to, so it is only measured while both arms hang.

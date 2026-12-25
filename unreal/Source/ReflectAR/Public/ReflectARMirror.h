@@ -152,6 +152,7 @@ private:
 	float Visible = 0.f;
 	bool bHadBody = false;
 	double LastTracked = -10;
+	double RigT = 0; float RigDt = 0;              // the picture the rig was last moved to, and the time since
 	FMirrorView MirrorView;
 	double StatT = 0; float StatWorst = 0, StatSum = 0, StatCloth = 0; int StatN = 0, StatRebuilds = 0;
 

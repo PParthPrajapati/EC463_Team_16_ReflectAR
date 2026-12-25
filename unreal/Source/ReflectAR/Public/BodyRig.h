@@ -98,7 +98,7 @@ namespace ReflectAR
 
 	private:
 		bool bMeasured = false;
-		void Derive(bool bResetMeasures);
+		void Derive(float Dt, bool bResetMeasures);
 		void ClearArmsOfTorso();
 		void KeepArmLengths();
 		float Seg(int a, int b) const { return FVector3f::Distance(J[a], J[b]); }

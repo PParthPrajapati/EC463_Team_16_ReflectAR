@@ -569,7 +569,15 @@ void AReflectARMirror::Tick(float Dt)
 		Rig.bDepthMeasured = F->bSensorDepth;
 		for (int k = 0; k < 2; k++) Rig.ArmLen[k] = F->Arms.Num() == 2 ? F->Arms[k] : 0.f;
 		if (F->Cam.Valid()) Rig.CamPos = CamPosBody(F->Cam);     // depth is stabilised along the camera's lines of sight
-		Rig.Update(Tracking->Joints, Tracking->Visibility, Dt, !bHadBody || NowT - LastTracked > 0.5);
+		// Over the camera's picture the body moves when the picture does, at half this frame rate. The
+		// rig's own filters went on moving the arms in the frames between, over a picture that stood still.
+		RigDt += Dt;
+		const bool bNew = !bHadBody || NowT - LastTracked > 0.5;
+		if (bNew || !bMatchFeed || Target != RigT || !Rig.Valid)
+		{
+			Rig.Update(Tracking->Joints, Tracking->Visibility, RigDt, bNew);
+			RigDt = 0.f; RigT = Target;
+		}
 		// back after a gap: the body is somewhere else, and the cloth goes there with it. Left to
 		// inertia, it was dragged across the picture and torn over the arms.
 		if (bHadBody && NowT - LastTracked > 0.15) for (FGarmentSlot& G : Garments) G.Sim->Carried();
