@@ -194,9 +194,9 @@ class Parts:
         face = np.unique(lab[face > 0])
         face = cv2.dilate(np.isin(lab, face[face > 0]).astype(np.uint8), np.ones((3, 3), np.uint8))
         arm = rest & (arm | face)
-        if thin > 1:                                 # (nor is a rim along a finger the arm's)
+        if thin > 1:                                 # (nor is a rim along a finger the arm's, but one along a sleeve's hem is)
             k = np.ones((thin, thin), np.uint8)
-            arm &= cv2.dilate(cv2.erode(arm, k), k)
+            arm &= cv2.dilate(cv2.erode(arm, k), k) | (cv2.dilate(hand, np.ones((2 * thin + 3,) * 2, np.uint8)) == 0)
         n, lab, st, _ = cv2.connectedComponentsWithStats(arm, connectivity=4)
         big = st[:, cv2.CC_STAT_AREA] > 0.004 * tall * tall + 0.0015 * w * h
         big[0] = False
