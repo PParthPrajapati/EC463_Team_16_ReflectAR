@@ -105,7 +105,7 @@ namespace ReflectAR
 		TArray<float> SkinBlend;                                  // per vertex, this Step: the pull to the body per substep (from SkinK)
 		TArray<int32> EA, EB, BA, BB;
 		FFrame RestFrames[6];
-		FAffine SkinM[6];
+		FAffine SkinM[6], LastM[6];
 		V3 BoneAxis[6];                                           // each bone's direction now (the arms': along the arm)
 		float SimDt = 1.f / 60.f, LastH = 0.f;                    // s: the frame time the solver runs at, and its last substep
 		TArray<float> ArmW;                                       // per vertex: how much of it is sleeve

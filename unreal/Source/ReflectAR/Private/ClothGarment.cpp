@@ -443,17 +443,37 @@ namespace ReflectAR
 		BuildColliders();
 		const int N = X.Num();
 		const bool bFresh = !bSimInit;
-		if (!bSimInit) { X = Target; Prev = Target; LastTarget = Target; bSimInit = true; }
+		if (!bSimInit) { X = Target; Prev = Target; LastTarget = Target; bSimInit = true; for (int b = 0; b < 6; b++) LastM[b] = SkinM[b]; }
 		// worn again after a while off: it comes back as it last hung, carried to the current pose
 		const bool bResume = bCarried || Now - LastStep > 0.25;
 		bCarried = false;
 		LastStep = Now;
 		// Carry the cloth along with the body's own motion: only (1 - Follow) of each movement is
 		// left to inertia, so the garment doesn't trail behind the user but still swings locally.
+		// Its folds turn with the bone they hang on. Only shifted, a fold that stood out behind an arm
+		// was in the arm's way once that had swung round, and a sleeve crumpled into a ball about it.
+		FAffine Turn[6];
+		for (int b = 0; b < 6; b++)
+		{
+			const FAffine &A = SkinM[b], &O = LastM[b];
+			Turn[b].c0 = A.c0 * O.c0.X + A.c1 * O.c1.X + A.c2 * O.c2.X;
+			Turn[b].c1 = A.c0 * O.c0.Y + A.c1 * O.c1.Y + A.c2 * O.c2.Y;
+			Turn[b].c2 = A.c0 * O.c0.Z + A.c1 * O.c1.Z + A.c2 * O.c2.Z;
+			LastM[b] = A;
+		}
+		const float Share = bResume ? 1.f : Follow;
 		for (int i = 0; i < N; i++)
 		{
-			const V3 Moved = (Target[i] - LastTarget[i]) * (bResume ? 1.f : Follow);
-			X[i] += Moved; Prev[i] = bResume ? X[i] : Prev[i] + Moved;
+			const FBoneWeights& Bw = Data->Weights[i];
+			auto Turned = [&](const V3& v)
+			{
+				V3 o = V3::ZeroVector;
+				for (int k = 0; k < 4; k++) if (Bw.W[k] > 0.f) o += Turn[Bw.Bone[k]].Apply(v) * Bw.W[k];
+				return o;
+			};
+			const V3 Off = X[i] - LastTarget[i], Vel = X[i] - Prev[i];
+			X[i] = LastTarget[i] + (Target[i] - LastTarget[i]) * Share + LerpU(Off, Turned(Off), Share);
+			Prev[i] = bResume ? X[i] : X[i] - LerpU(Vel, Turned(Vel), Share);
 			LastTarget[i] = Target[i];
 		}
 
