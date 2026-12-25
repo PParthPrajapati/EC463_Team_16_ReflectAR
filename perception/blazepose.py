@@ -17,6 +17,7 @@ LM_SIZE = 256
 
 
 TRUNK, JUMP = (11, 12, 23, 24), 0.035              # shoulders and hips; how far they may go from one picture to the next, of the crop's size
+ARMS, ARM_JUMP = (13, 14, 15, 16), 0.025            # elbows and wrists; this far, they are checked
 
 
 def sigmoid(x):
@@ -101,7 +102,7 @@ class BlazePose:
         self.anchors = _gen_anchors()
         self.roi = None            # (center, side, rot) carried between frames
         self.weak = KEEP_FRAMES    # frames since the score was last above FOUND
-        self.last = None           # the torso's corners in the picture before
+        self.last = None           # the landmarks in the picture before
 
     # ---------------------------------------------------------------- detector
     def _detect(self, rgb):
@@ -141,12 +142,17 @@ class BlazePose:
         return None
 
     def _sure(self, rgb, roi, out):
-        """Now and then the model folds the whole body up for a single picture. Where the torso jumps further
-        than people move, the picture is looked at twice more, a little to either side: the answer the
-        others come nearest to is the one."""
-        at = lambda o: o["uv"][list(TRUNK)]
-        last, self.last = self.last, at(out)
-        if last is None or np.linalg.norm(self.last - last, axis=1).max() < JUMP * roi[1]:
+        """Now and then the model folds the whole body up for a single picture, or both arms. Where the
+        torso jumps further than people move, or an arm moves fast, the picture is looked at twice more,
+        a little to either side. For the torso, the answer the others come nearest to is the one. Arms do
+        move fast, so there the first answer stands unless the other two agree against it. (From the side
+        an arm is hidden, and every look is a guess.)"""
+        last, self.last = self.last, out["uv"]
+        far = lambda a, b, which: np.linalg.norm(a[list(which)] - b[list(which)], axis=1).max()
+        trunk = last is not None and far(self.last, last, TRUNK) >= JUMP * roi[1]
+        ls, rs, lh, rh = out["uv"][list(TRUNK)]
+        facing = np.linalg.norm(ls - rs) > 0.4 * np.linalg.norm(ls + rs - lh - rh) / 2
+        if last is None or not trunk and not (facing and far(self.last, last, ARMS) >= ARM_JUMP * roi[1]):
             return out
         looks, keep = [(out, self.roi)], self.weak
         for x in (-0.04, 0.04):
@@ -154,10 +160,13 @@ class BlazePose:
             if o is not None:
                 looks.append((o, self.roi))
         self.weak = keep
-        P = np.array([at(o) for o, _ in looks])
-        apart = np.linalg.norm(P[:, None] - P[None], axis=3).max(axis=2).sum(axis=1)
-        out, self.roi = looks[int(np.argmin(apart)) if len(looks) == 3 else 0]
-        self.last = at(out)
+        best = 0
+        if len(looks) == 3:
+            apart = np.array([[far(a["uv"], b["uv"], TRUNK if trunk else ARMS) for b, _ in looks] for a, _ in looks])
+            if trunk or 2 * apart[1, 2] < apart[0, 1:].min():
+                best = int(np.argmin(apart.sum(axis=1)))
+        out, self.roi = looks[best]
+        self.last = out["uv"]
         return out
 
     def _landmarks(self, rgb, center, side, rot):

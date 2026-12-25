@@ -55,6 +55,24 @@ class SureTests(unittest.TestCase):
         self.assertEqual(b._sure(None, roi, self.at(5.0))["uv"][0, 0], 205.0)      # (no look taken)
         self.assertEqual(b._sure(None, roi, self.at(90.0))["uv"][0, 0], 290.0)
 
+    def arms(self, drawn_in, wide=60.0):
+        """Somebody 100 px from shoulders to hips, arms out, elbows and wrists this far in (px)."""
+        uv = np.full((39, 2), 200.0)
+        uv[[11, 12, 23, 24]] = [[200 + wide / 2, 150], [200 - wide / 2, 150], [200 + wide / 4, 250], [200 - wide / 4, 250]]
+        uv[[13, 15]], uv[[14, 16]] = [290 - drawn_in, 150], [110 + drawn_in, 150]
+        return {"uv": uv}
+
+    def test_arms_are_checked_too(self):
+        roi, elbow = (np.float32([200, 200]), 400.0, 0.0), lambda o: o["uv"][13, 0]
+        for looks, wide, want in ((((1.0, 2.0), 60.0, 289.0)),               # drawn in for one picture: outvoted
+                                  (((29.0, 31.0), 60.0, 260.0)),             # really drawn in
+                                  (((1.0, 30.0), 60.0, 260.0)),              # the others disagree: it stands
+                                  (((1.0, 2.0), 20.0, 260.0))):              # from the side: not questioned
+            b = self.model([])
+            b._landmarks = lambda rgb, c, side, rot, it=iter(looks): self.arms(next(it), wide)
+            b._sure(None, roi, self.arms(0.0, wide))
+            self.assertAlmostEqual(elbow(b._sure(None, roi, self.arms(30.0, wide))), want, delta=1.1)
+
 
 if __name__ == "__main__":
     unittest.main()
