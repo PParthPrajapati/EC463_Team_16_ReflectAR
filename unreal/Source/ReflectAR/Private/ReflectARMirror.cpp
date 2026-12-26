@@ -122,7 +122,10 @@ void AReflectARMirror::BeginPlay()
 	KeyLight->SetIntensity(KeyLux * ShadowShare);
 	BounceLight->SetIntensity(KeyLux * (1.f - ShadowShare));
 	BounceLight->SetCastShadows(false);
-	KeyLight->SetLightSourceAngle(10.f);            // a large, soft source: a window or a ceiling fixture, not the sun
+	// A room lit from everywhere: under his own arms the user's shirt darkens by less than a tenth, with no
+	// edge to it. An outlined shadow of each hand slid over the garment with the arms and looked like the
+	// cloth itself moving.
+	KeyLight->SetLightSourceAngle(30.f);
 	// A room bounces light into shadows: black ones under an arm read as holes, and with the arms held
 	// forward, as a stripe down the belly. The light's own ShadowAmount does nothing with virtual
 	// shadow maps, so most of the light comes from BounceLight, the same but without shadows.

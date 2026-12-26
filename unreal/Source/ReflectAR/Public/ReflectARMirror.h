@@ -72,7 +72,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "ReflectAR|Look") float KeyLux = 3000.f;
 	UPROPERTY(EditAnywhere, Category = "ReflectAR|Look") float FillLux = 700.f;
 	/** How much of the key light an arm can take away from the garment behind it. */
-	UPROPERTY(EditAnywhere, Category = "ReflectAR|Look") float ShadowShare = 0.35f;
+	UPROPERTY(EditAnywhere, Category = "ReflectAR|Look") float ShadowShare = 0.15f;
 	/** Ambient light on the fabric (luminance of a white surface, cd/m2): the room's bounce light. */
 	UPROPERTY(EditAnywhere, Category = "ReflectAR|Look") float Ambient = 120.f;
 	/** Strength of the soft drape folds shaded into every fabric (times each garment's own Fold). */
