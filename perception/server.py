@@ -33,7 +33,7 @@ from geometry import Intrinsics, skeleton_distance, CameraToMirror
 from gestures import Gestures, SIDES
 from arms import ArmLengths
 from bodyshape import BodyShape
-from parts import Parts
+from parts import EDGE, OTHER, Parts
 from torso import TorsoDepth, turned
 from transport import Streamer
 from webcam import Camera
@@ -370,6 +370,8 @@ def main():
         if msg["tracked"] and mask_w:
             m = frame_mask(res, W, H, mask_w)
             labelled = tracker.parts(stamp, frame, m, res["uv"], res["vis"], tracker.found_hands)
+            if labelled is not None and "grown" in res:      # a pose carried along, the head out of the picture: no hair in it
+                labelled[labelled == OTHER] = EDGE
             msg["parts"] = labelled is not None      # whether the mask says which pixels are skin and which clothes
             mask = (t_cap, m if labelled is None else labelled)
         net.push(msg, None if args.no_image else (t_cap, frame), mask)
