@@ -66,6 +66,18 @@ class CloseToTheLens(unittest.TestCase):
             self.assertAlmostEqual(left, ARM_R, delta=0.03)
             np.testing.assert_allclose(out - P, np.tile((out - P)[0], (33, 1)), atol=1e-9)
 
+    def test_the_users_own_hem_does_not_stick_out_beside_the_sleeve(self):
+        # the edge stands off the arm more and more, down to the hem of the shirt they came in
+        P = self.P - [0.0, 0.0, 1.4]
+        a, b = seen(P)[[11, 13]]
+        off = np.linspace(0.07, 0.11, 21)            # metres from the arm's middle to the edge
+        z = P[11, 2] + np.linspace(0, 1, 21) * (P[13, 2] - P[11, 2])
+        line = a + np.linspace(0, 1, 21)[:, None] * (b - a) + np.stack([off * 700 / z, 0 * z], axis=1)
+        out = beside_edge(P, Lens, (line, np.array([1.0, 0.0])), 0.02)
+        left = off - (out - P)[11, 0]
+        self.assertGreater((left < ARM_R + 0.01).mean(), 0.75)
+        self.assertGreater(left.min(), 0.02)         # and no further out than that takes
+
 
 class Arms(unittest.TestCase):
     def setUp(self):

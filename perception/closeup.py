@@ -44,7 +44,7 @@ class CloseUp:
 
     def reset(self):
         self.close, self.out, self.gray, self.roi, self.since, self.grown = False, None, None, None, None, 1.0
-        self.over, self.rim, self.way = 1.0, None, None
+        self.over, self.rim, self.way, self.line = 1.0, None, None, None
         self.seen, self.turn = [], 0             # the last crops the model gave a good answer for, up close
 
     def __call__(self, bgr, stamp, depth=None):
@@ -92,7 +92,7 @@ class CloseUp:
 
     def _edge(self):
         """Where the body is seen to end, and which way is out, with one side of it in view: that is an arm's."""
-        return {"edge": (self.rim, self.way)} if self.rim is not None and np.linalg.norm(self.way) > 0.7 else {}
+        return {"edge": (self.line, self.way)} if self.rim is not None and np.linalg.norm(self.way) > 0.7 else {}
 
     def _drawable(self, shape):
         """The pose carried along, for a garment. As near as an arm passing the lens really is, the garment would
@@ -259,6 +259,7 @@ class CloseUp:
             return M
         grow, S = best[1], S[int(f.argmax())]
         self.way = n.mean(axis=0)
+        self.line = (o + grow * (c - o) + S)[n @ self.way > 0.5 * np.linalg.norm(self.way)] / k
         self.rim, o = (o + S) / k, o / k             # the middle of the outline that is seen
         return np.hstack([grow * M[:, :2], (grow * (M[:, 2] - o) + o + S / k)[:, None]])
 

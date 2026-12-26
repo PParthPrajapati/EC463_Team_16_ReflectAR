@@ -76,7 +76,7 @@ class CloseUpTests(unittest.TestCase):
 
     def test_no_garment_nearer_than_can_be_drawn(self):
         cu = self.start()
-        cu.rim, cu.way = np.array([100.0, 270.0]), np.array([-1.0, 0.0])
+        cu.rim, cu.line, cu.way = np.array([100.0, 270.0]), np.array([[100.0, 270.0]]), np.array([-1.0, 0.0])
         cu.out = {**cu.out, "uv": 3.0 * cu.out["uv"], "grown": 3.0}
         cu.grown = 3.0
         out = cu._drawable((H, W, 3))

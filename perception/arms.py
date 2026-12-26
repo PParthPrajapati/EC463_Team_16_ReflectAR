@@ -53,10 +53,12 @@ class ArmsOutside:
         return out
 
 
-def beside_edge(P, K, edge, slack_m):
+def beside_edge(P, K, edge, slack_m, short_m=0.0):
     """The body moved sideways so that its outer arm lies where the user's is seen to end: an arm's radius
-    inside that edge. edge: (a point on it, the way out of the body), in the picture."""
-    at, way = edge
+    inside that edge. edge: (points on it, the way out of the body), in the picture. It may lie slack_m too far
+    out, but only short_m too far in: there the user's own sleeve comes out beside the garment's. A sleeve's hem
+    stands off the arm: most of the edge has to be covered, not its middle."""
+    at, way = np.atleast_2d(edge[0]), edge[1]
     way = way / np.linalg.norm(way)
     f, c = np.array([K.fx, K.fy]), np.array([K.cx, K.cy])
     best = None
@@ -67,12 +69,12 @@ def beside_edge(P, K, edge, slack_m):
         u = (b - a) / max(np.linalg.norm(b - a), 1e-6)
         t = np.clip((at - a) @ u / max(np.linalg.norm(b - a), 1e-6), 0.0, 1.0)
         z = P[s][2] + t * (P[e][2] - P[s][2])
-        gap = float((at - a - t * (b - a)) @ way) * z / K.fx      # from the middle of the arm out to the edge
+        gap = float(np.percentile((at - a - t[:, None] * (b - a)) @ way * z / K.fx, 80))      # from the middle of the arm out to the edge
         if best is None or gap < best:
             best = gap
     if best is None:
         return P
-    move = best - np.clip(best, ARM_R - slack_m, ARM_R + slack_m)
+    move = best - np.clip(best, ARM_R - slack_m, ARM_R + short_m)
     return P + np.array([*(way * np.clip(move, -0.25, 0.25)), 0.0])
 
 
