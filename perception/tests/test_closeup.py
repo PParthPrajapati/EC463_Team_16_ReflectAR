@@ -67,6 +67,23 @@ class CloseUpTests(unittest.TestCase):
         self.assertIn("grown", out)
         np.testing.assert_allclose(out["uv"][12], [330 + 120, 200], atol=6)
 
+    def test_put_where_the_outline_is_seen(self):
+        # the flow is 36 px behind (an arm turning: its outline slides over the cloth) and 5 % too large
+        cu, (img, depth) = self.start(), self.picture(60)
+        M = cu._outline(img, depth, np.float64([[1.05, 0, 24 - 0.05 * 487], [0, 1.05, -0.05 * 380]]))
+        x = (M @ np.array([[262, 712], [400, 400], [1, 1]]))[0]
+        np.testing.assert_allclose(x, [322, 772], atol=12)
+
+    def test_no_garment_nearer_than_can_be_drawn(self):
+        cu = self.start()
+        cu.rim, cu.way = np.array([100.0, 270.0]), np.array([-1.0, 0.0])
+        cu.out = {**cu.out, "uv": 3.0 * cu.out["uv"], "grown": 3.0}
+        cu.grown = 3.0
+        out = cu._drawable((H, W, 3))
+        self.assertAlmostEqual(np.linalg.norm(out["uv"][11] - out["uv"][12]), 0.7 * W, delta=1)
+        self.assertAlmostEqual(out["grown"], 3.0 * 0.7 * W / 900, delta=0.01)
+        self.assertIn("edge", out)
+
     def test_the_model_is_believed_where_the_body_went_and_not_elsewhere(self):
         img, depth = self.picture(12)
         self.assertNotIn("grown", self.start(result(14.0))(img, 0.03, depth))

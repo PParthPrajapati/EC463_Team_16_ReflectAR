@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from arms import ArmLengths  # noqa: E402
+from arms import ARM_R, ArmLengths, ArmsOutside, beside_edge  # noqa: E402
 
 VIS = np.ones(33)
 
@@ -23,6 +23,48 @@ def body(E, W):
 
 def lengths(P):
     return np.linalg.norm(P[13] - P[11]), np.linalg.norm(P[15] - P[13])
+
+
+class Lens:
+    fx = fy = 700.0
+    cx, cy = 480.0, 270.0
+
+
+def seen(P):
+    return P[:, :2] / P[:, 2:] * 700.0 + (480.0, 270.0)
+
+
+class CloseToTheLens(unittest.TestCase):
+    def setUp(self):
+        self.P = body((0.25, 0.0, 1.85), (0.25, 0.26, 1.8))
+
+    def test_an_arm_out_of_the_picture_keeps_its_shape(self):
+        a, size = ArmsOutside(), (960, 540)
+        a(self.P, seen(self.P), Lens, size, False)
+        near = self.P - [0.0, 0.0, 1.4]              # half a metre off: the elbow is below the picture
+        near[:, 1] += 0.25
+        guess = near.copy()
+        guess[13] = near[11] + (0.02, 0.12, -0.27)   # the guess: pointed at the camera
+        guess[15] = guess[13] + (0.0, 0.2, 0.1)
+        uv = seen(near)
+        self.assertGreater(uv[13, 1], 540)
+        uv[13] = uv[11] + 0.6 * (uv[13] - uv[11])    # seen along the right line, too short
+        uv[13, 1] = max(uv[13, 1], 541)
+        out = a(guess, uv, Lens, size, True)
+        self.assertAlmostEqual(lengths(out)[0], lengths(self.P)[0], delta=0.005)
+        self.assertAlmostEqual(out[13, 2] - out[11, 2], -0.05, delta=0.005)
+        np.testing.assert_allclose(out[15] - out[13], self.P[15] - self.P[13], atol=1e-6)
+        np.testing.assert_array_equal(a(guess, uv, Lens, size, False), guess)      # further off the model is right
+
+    def test_the_arm_is_laid_along_the_edge_seen(self):
+        P = self.P - [0.0, 0.0, 1.4]
+        at = seen(P)[[11, 13]].mean(axis=0)
+        for off in (0.0, 0.15):                      # metres from the arm's middle to the edge
+            edge = at + [off * 700 / P[[11, 13], 2].mean(), 0.0], np.array([1.0, 0.0])
+            out = beside_edge(P, Lens, edge, 0.01)
+            left = off - (out - P)[11, 0]
+            self.assertAlmostEqual(left, ARM_R, delta=0.03)
+            np.testing.assert_allclose(out - P, np.tile((out - P)[0], (33, 1)), atol=1e-9)
 
 
 class Arms(unittest.TestCase):

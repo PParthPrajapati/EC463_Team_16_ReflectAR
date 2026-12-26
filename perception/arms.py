@@ -9,8 +9,71 @@ lines of sight, no further than it takes.
 """
 import numpy as np
 
+ARM_R = 0.07                                      # an upper arm's radius with its sleeve, metres
 SHARE = (0.55, 0.47)                              # of the torso's length: a usual build's, until the arms are measured
 ARMS = ((11, 13, 15, (17, 19, 21)), (12, 14, 16, (18, 20, 22)))      # shoulder, elbow, wrist, the hand's
+
+
+class ArmsOutside:
+    """An arm whose elbow is below the picture, or beside it, on somebody close.
+
+    Where it is then is the pose model's guess, pixel and depth. With the user at the lens the guess was too
+    short, and an arm of the right length could only be had by pointing it at the camera: one looked up the
+    sleeve. The arm keeps the shape it was last seen in, turned the way its upper end goes in the picture."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.kept = {}
+
+    def __call__(self, P, uv, K, size, close):
+        """P: joints in the camera's frame; size: the picture's (width, height)."""
+        out = P
+        for s, e, w, hand in ARMS:
+            if np.all(uv[e] > 0) and np.all(uv[e] < size):
+                self.kept[s] = P[e] - P[s], P[[w, *hand]] - P[e]
+                continue
+            if not close or s not in self.kept:
+                continue
+            bone, rest = self.kept[s]
+            z = P[s][2] + bone[2]
+            if z < 0.15:
+                continue
+            # the elbow: that far off, on the line it is seen along, a bone's length from the shoulder
+            f, c = np.array([K.fx, K.fy]), np.array([K.cx, K.cy])
+            a, b = (uv[s] - c) / f * z - P[s][:2], (uv[e] - uv[s]) / f * z
+            A, B, C = b @ b, a @ b, a @ a - bone[:2] @ bone[:2]
+            if A < 1e-9 or B * B - A * C < 0.0:
+                continue
+            if out is P:
+                out = P.copy()
+            out[e] = [*(P[s][:2] + a + b * (np.sqrt(B * B - A * C) - B) / A), z]
+            out[[w, *hand]] = out[e] + rest
+        return out
+
+
+def beside_edge(P, K, edge, slack_m):
+    """The body moved sideways so that its outer arm lies where the user's is seen to end: an arm's radius
+    inside that edge. edge: (a point on it, the way out of the body), in the picture."""
+    at, way = edge
+    way = way / np.linalg.norm(way)
+    f, c = np.array([K.fx, K.fy]), np.array([K.cx, K.cy])
+    best = None
+    for s, e, *_ in ARMS:
+        if min(P[s][2], P[e][2]) < 0.1:
+            continue
+        a, b = (P[j][:2] / P[j][2] * f + c for j in (s, e))
+        u = (b - a) / max(np.linalg.norm(b - a), 1e-6)
+        t = np.clip((at - a) @ u / max(np.linalg.norm(b - a), 1e-6), 0.0, 1.0)
+        z = P[s][2] + t * (P[e][2] - P[s][2])
+        gap = float((at - a - t * (b - a)) @ way) * z / K.fx      # from the middle of the arm out to the edge
+        if best is None or gap < best:
+            best = gap
+    if best is None:
+        return P
+    move = best - np.clip(best, ARM_R - slack_m, ARM_R + slack_m)
+    return P + np.array([*(way * np.clip(move, -0.25, 0.25)), 0.0])
 
 
 class ArmLengths:

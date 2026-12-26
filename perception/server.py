@@ -31,7 +31,7 @@ from distance import DistanceCalibrator, DistanceEstimator, RangeCheck, load_dep
 from filters import BodyPredictor, RayPredictor
 from geometry import Intrinsics, skeleton_distance, CameraToMirror
 from gestures import Gestures, SIDES
-from arms import ArmLengths
+from arms import ArmLengths, ArmsOutside, beside_edge
 from bodyshape import BodyShape
 from parts import EDGE, OTHER, Parts
 from torso import TorsoDepth, turned
@@ -131,6 +131,7 @@ class Tracker:
         self.gest = Gestures(cfg["gestures"])
         self.shape = BodyShape(cfg.get("shape")) if sensor else None    # the user's build, from measured depth
         self.arms = ArmLengths(cfg.get("arms"))
+        self.arms_out = ArmsOutside()
         self.torso = TorsoDepth(cfg.get("torso"))
         self.parts = Parts(cfg.get("parts"))         # skin and the clothes they came in, by colour
         self.range = RangeCheck(*cfg["range_m"])
@@ -167,6 +168,9 @@ class Tracker:
             self.calib.add(*self.distance.raw)
 
         P_c = self.arms(stamp, self._joints(stamp, uv, world, vis * ("grown" not in res), dist), vis, world)
+        P_c = self.arms_out(P_c, uv, self.K, (self.W, self.H), res.get("close", False))
+        if "edge" in res:
+            P_c = beside_edge(P_c, self.K, res["edge"], 0.01 if "grown" in res else 0.02)
         # filtered in the camera's frame, where depth noise and pixel noise are separate
         P_f, V_f = self.f_joints(P_c, stamp, vis)
         P_m, V_m = self.to_mirror(P_f), self.to_mirror.direction(V_f)
@@ -254,6 +258,7 @@ class Tracker:
             self.distance.reset()
             self.parts.reset()
             self.arms.reset()
+            self.arms_out.reset()
             self.torso.reset()
             if self.hand_points:
                 self.hand_points.reset()

@@ -10,9 +10,11 @@ as sure of itself as ever, and soon lost it, with half a torso still in view. Tw
   much it grew). An answer of the model that is far from there is not believed, and where there is none
   the last good pose is carried along, for at most three seconds.
 
-Right at the lens only a sleeve is in view and there may be nothing to follow. As long as the depth
-camera has something that near, the pose waits where it was, and the model looks again where it last
-saw them well; it is believed when two such looks agree.
+Right at the lens only a sleeve is in view. What is carried along is put where the body's outline is seen
+in each picture (edges, with the room behind ruled out by the depth camera), and the garment's arm is laid
+along that edge (arms.beside_edge). Where there is nothing to follow, the pose waits as long as the depth
+camera has something that near, and the model looks again where it last saw them well; it is believed when
+two such looks agree.
 """
 import math
 
@@ -23,7 +25,9 @@ NOSE, SHOULDERS = 0, (11, 12)
 HULL = (11, 12, 13, 14, 23, 24)                  # what is followed: the torso and the upper arms
 HEAD_OUT = 0.12                                  # the nose above this share of the picture's height, or past its sides: the head is being cut off
 WIDE = 0.22                                      # shoulders at least this wide (of the picture): that is why
-NEAREST = 0.7                                    # shoulders wider than this are nearer than anybody stands (about 0.35 m)
+NEAREST = 2.0                                    # shoulders wider than this are nearer than anybody stands (about 0.12 m)
+DRAWN = 0.7                                      # and wider than this (about 0.35 m) no garment is drawn
+REACH = 27                                       # the outline is looked for this far from where the flow has it (px, picture 320 wide)
 RIM = 0.15                                       # near the outline: this deep, in shoulder widths
 FAR_M = 1.3                                      # nothing behind this belongs to somebody this close
 
@@ -40,7 +44,7 @@ class CloseUp:
 
     def reset(self):
         self.close, self.out, self.gray, self.roi, self.since, self.grown = False, None, None, None, None, 1.0
-        self.over = 1.0
+        self.over, self.rim, self.way = 1.0, None, None
         self.seen, self.turn = [], 0             # the last crops the model gave a good answer for, up close
 
     def __call__(self, bgr, stamp, depth=None):
@@ -49,9 +53,13 @@ class CloseUp:
         if not self.close:
             return self._keep(bgr, stamp, self.pose(bgr))
         gray, rgb = self._small(bgr), cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        self.rim, self.out = None, {k: v for k, v in self.out.items() if k != "edge"}
         M = self._motion(gray, depth, bgr.shape)
+        followed = M is not None
+        if followed:
+            M = self._outline(bgr, depth, M)
         if M is None and self._somebody(depth):      # beside the lens, nothing to follow: they wait where they left
-            M = np.float64([[1, 0, 0], [0, 1, 0]])
+            M = self._outline(bgr, depth, np.float64([[1, 0, 0], [0, 1, 0]]))
         if M is not None:
             uv = moved(M, self.out["uv"])
             k, turn = math.hypot(M[0, 0], M[1, 0]), math.atan2(M[1, 0], M[0, 0])
@@ -59,9 +67,12 @@ class CloseUp:
             roi = (np.float32(moved(M, c)), side * k, rot + turn)
             res = self.pose.look(rgb, *roi, edge=True)
             if res is not None and self._apart(res["uv"], uv) < 0.3 and self._solid(res["uv"], depth, bgr.shape):
-                return self._keep(bgr, stamp, res, gray)
-        res = self._back(rgb, depth)
-        if res is None:                              # the head back in the picture is found the usual way
+                return self._keep(bgr, stamp, {**res, **self._edge()}, gray)
+        # (followed well there is no need to look elsewhere as well, but for one picture in four: three more runs)
+        self.turn += 1
+        search = not followed or self.turn % 4 == 0
+        res = self._back(rgb, depth) if search else None
+        if res is None and search:                              # the head back in the picture is found the usual way
             self.pose.roi = self.pose.last = None
             res = self.pose(bgr)
             if res is not None and not (self._head_in(res["uv"], *bgr.shape[:2])
@@ -77,7 +88,19 @@ class CloseUp:
         A = np.vstack([self.out["seg_affine"], [0, 0, 1]])
         self.out = {**self.out, "uv": uv, "seg_affine": (M @ A).astype(np.float32), "grown": self.grown}
         self.gray, self.roi = gray, roi
-        return self.out
+        return self._drawable(bgr.shape)
+
+    def _edge(self):
+        """Where the body is seen to end, and which way is out, with one side of it in view: that is an arm's."""
+        return {"edge": (self.rim, self.way)} if self.rim is not None and np.linalg.norm(self.way) > 0.7 else {}
+
+    def _drawable(self, shape):
+        """The pose carried along, for a garment. As near as an arm passing the lens really is, the garment would
+        be all round the renderer's camera: it is kept as far off as DRAWN, its outline on the user's all the same."""
+        big = np.linalg.norm(self.out["uv"][11] - self.out["uv"][12]) / (DRAWN * shape[1])
+        if self.rim is None or big <= 1.0:
+            return {**self.out, **self._edge()}
+        return {**self.out, **self._edge(), "uv": self.rim + (self.out["uv"] - self.rim) / big, "grown": self.grown / big}
 
     @staticmethod
     def _apart(a, b):
@@ -95,7 +118,6 @@ class CloseUp:
         when last seen. Two looks have to agree, and there has to be a body there (see the top)."""
         if not self._somebody(depth) or len(self.seen) < 2:
             return None
-        self.turn += 1
         a, b = (self.pose.look(rgb, *self.seen[(self.turn * 3 + k) % len(self.seen)], edge=True) for k in (0, len(self.seen) // 2))
         if a is None or b is None or self._apart(a["uv"], b["uv"]) > 0.12:
             return None
@@ -122,7 +144,7 @@ class CloseUp:
         uv = res["uv"]
         self.close = bool(not self._head_in(uv, h, w) and self._size(uv) > WIDE * w)
         if self.close:                               # one shoulder may be out of the picture; without both there is no distance
-            res = {**res, "vis": res["vis"].copy()}
+            res = {**res, "vis": res["vis"].copy(), "close": True}
             res["vis"][list(SHOULDERS)] = np.maximum(res["vis"][list(SHOULDERS)], 0.6)
         self.out, self.roi, self.since, self.grown, self.over = res, self.pose.roi, stamp, 1.0, 1.0
         self.seen = (self.seen + [self.roi])[-12:] if self.close else []
@@ -185,6 +207,60 @@ class CloseUp:
             if on.sum() < 0.02 * on.size or (depth[on] > FAR_M).mean() > 0.6:
                 return None
         return M
+
+    def _outline(self, bgr, depth, M):
+        """The motion, corrected so that the body's outline falls on the edge that is seen there. The flow
+        follows the cloth; round an arm turning past the lens the outline slides over the cloth, and what
+        was carried along fell behind it by a hand's breadth."""
+        h, w = 180, 320
+        k = w / bgr.shape[1]
+        small = cv2.GaussianBlur(cv2.resize(bgr, (w, h), interpolation=cv2.INTER_AREA), (0, 0), 1.0)
+        gx, gy = cv2.Sobel(small, cv2.CV_32F, 1, 0), cv2.Sobel(small, cv2.CV_32F, 0, 1)
+        A = k * (M @ np.vstack([self.out["seg_affine"], [0, 0, 1]]))
+        seg = cv2.warpAffine(self.out["seg"].astype(np.float32), A.astype(np.float32), (w, h))
+        C, _ = cv2.findContours((seg > 0.5).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        if not C:
+            return M
+        c = max(C, key=len)[:, 0].astype(np.float32)
+        if len(c) < 40:
+            return M
+        t = np.roll(c, -6, axis=0) - np.roll(c, 6, axis=0)
+        n = np.stack([-t[:, 1], t[:, 0]], axis=1) / np.maximum(np.linalg.norm(t, axis=1), 1e-3)[:, None]
+        inside = ((c > 3) & (c < [w - 4, h - 4])).all(axis=1)
+        c, n = c[inside][::2], n[inside][::2]
+        if len(c) < 30:
+            return M
+        # n: out of the body
+        j = np.clip(np.round(c + 4 * n).astype(int), 0, [w - 1, h - 1])
+        if seg[j[:, 1], j[:, 0]].mean() > 0.5:
+            n = -n
+        D = None if depth is None else cv2.resize(depth, (w, h), interpolation=cv2.INTER_NEAREST)
+        c, n = c[::len(c) // 30], n[::len(c) // 30]
+        o, m = c.mean(axis=0), np.round(4 * n).astype(int)
+
+        def fits(grow, S):
+            """How well the outline, grown and then shifted by each of S, lies on edges in the picture."""
+            p = np.round(o + grow * (c - o)).astype(int)[None] + S[:, None]
+            at = lambda I, p: I[np.clip(p[..., 1], 0, h - 1), np.clip(p[..., 0], 0, w - 1)]
+            f = np.minimum(np.abs(at(gx, p) * n[None, :, :1] + at(gy, p) * n[None, :, 1:]).max(axis=2) / 60.0, 1.0)
+            if D is not None:                        # the room behind is not inside the outline, nor the body outside it
+                out, inn = at(D, p + m[None]), at(D, p - m[None])
+                f = f - ((out > 0.15) & (out < 0.9)) - (inn > FAR_M)
+            return f.mean(axis=1) - 0.004 * np.linalg.norm(S, axis=1) - 0.5 * abs(math.log(grow))
+
+        grid = lambda reach, step: np.stack(np.meshgrid(*[np.arange(-reach, reach + 1, step)] * 2), axis=-1).reshape(-1, 2)
+        best, wide = (-9.0,), grid(REACH, 3)
+        for grow in (0.9, 0.95, 1.0, 1.05, 1.1):
+            f = fits(grow, wide)
+            best = max(best, (float(f.max()), grow, wide[int(f.argmax())].tolist()))
+        S = np.int64(best[2]) + grid(2, 1)
+        f = fits(best[1], S)
+        if f.max() < 0.25:
+            return M
+        grow, S = best[1], S[int(f.argmax())]
+        self.way = n.mean(axis=0)
+        self.rim, o = (o + S) / k, o / k             # the middle of the outline that is seen
+        return np.hstack([grow * M[:, :2], (grow * (M[:, 2] - o) + o + S / k)[:, None]])
 
     @staticmethod
     def _on(uv, h, w, out=None):
