@@ -56,6 +56,20 @@ class CloseToTheLens(unittest.TestCase):
         np.testing.assert_allclose(out[15] - out[13], self.P[15] - self.P[13], atol=1e-6)
         np.testing.assert_array_equal(a(guess, uv, Lens, size, False), guess)      # further off the model is right
 
+    def test_an_elbow_out_of_the_picture_stays_out_of_the_lens(self):
+        # last seen well in front of the shoulder; right at the camera that would be 12 cm from the lens
+        a, size = ArmsOutside(), (960, 540)
+        P = body((0.24, -0.08, 1.7), (0.24, 0.1, 1.75))
+        a(P, seen(P), Lens, size, False)
+        near = P - [0.0, 0.0, 1.58]
+        near[:, 1] += 0.3
+        uv = seen(near)
+        self.assertGreater(uv[13, 1], 540)
+        out = a(near, uv, Lens, size, True)
+        self.assertLess(near[13, 2], 0.15)
+        self.assertGreaterEqual(out[13, 2], 0.299)
+        self.assertAlmostEqual(lengths(out)[0], lengths(P)[0], delta=0.005)
+
     def test_the_arm_is_laid_along_the_edge_seen(self):
         P = self.P - [0.0, 0.0, 1.4]
         at = seen(P)[[11, 13]].mean(axis=0)

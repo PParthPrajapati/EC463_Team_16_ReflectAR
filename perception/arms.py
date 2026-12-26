@@ -10,6 +10,7 @@ lines of sight, no further than it takes.
 import numpy as np
 
 ARM_R = 0.07                                      # an upper arm's radius with its sleeve, metres
+NEAR_M = 0.30                                     # an elbow out of the picture is put no nearer to the camera than this
 SHARE = (0.55, 0.47)                              # of the torso's length: a usual build's, until the arms are measured
 ARMS = ((11, 13, 15, (17, 19, 21)), (12, 14, 16, (18, 20, 22)))      # shoulder, elbow, wrist, the hand's
 
@@ -19,7 +20,8 @@ class ArmsOutside:
 
     Where it is then is the pose model's guess, pixel and depth. With the user at the lens the guess was too
     short, and an arm of the right length could only be had by pointing it at the camera: one looked up the
-    sleeve. The arm keeps the shape it was last seen in, turned the way its upper end goes in the picture."""
+    sleeve. The arm keeps the shape it was last seen in, turned the way its upper end goes in the picture.
+    How near the elbow is, is a guess even then: 17 cm from the lens the sleeve filled half the picture."""
 
     def __init__(self):
         self.reset()
@@ -37,13 +39,14 @@ class ArmsOutside:
             if not close or s not in self.kept:
                 continue
             bone, rest = self.kept[s]
-            z = P[s][2] + bone[2]
+            z = max(P[s][2] + bone[2], min(NEAR_M, P[s][2]))
+            across = bone @ bone - (z - P[s][2]) ** 2        # what is left of the bone's length, across the picture
             if z < 0.15:
                 continue
             # the elbow: that far off, on the line it is seen along, a bone's length from the shoulder
             f, c = np.array([K.fx, K.fy]), np.array([K.cx, K.cy])
             a, b = (uv[s] - c) / f * z - P[s][:2], (uv[e] - uv[s]) / f * z
-            A, B, C = b @ b, a @ b, a @ a - bone[:2] @ bone[:2]
+            A, B, C = b @ b, a @ b, a @ a - across
             if A < 1e-9 or B * B - A * C < 0.0:
                 continue
             if out is P:
